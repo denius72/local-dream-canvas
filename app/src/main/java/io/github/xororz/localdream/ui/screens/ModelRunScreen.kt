@@ -145,6 +145,7 @@ import io.github.xororz.localdream.data.HistoryItem
 import io.github.xororz.localdream.data.HistoryManager
 import io.github.xororz.localdream.data.ModelRepository
 import io.github.xororz.localdream.data.ModelStorage
+import io.github.xororz.localdream.data.ModifierOptions
 import io.github.xororz.localdream.data.PatchScanner
 import io.github.xororz.localdream.data.RemoteRepository
 import io.github.xororz.localdream.data.Resolution
@@ -311,6 +312,9 @@ fun ModelRunScreen(
     // Parameter share state
     var shareSourceParams by remember { mutableStateOf<GenerationParameters?>(null) }
     var shareSourceModelId by remember { mutableStateOf<String?>(null) }
+    // Inpaint-fix setting the shared params go with; only known for the
+    // prompt page (current settings), history items don't record it.
+    var shareSourceInpaintFix by remember { mutableStateOf<Boolean?>(null) }
     var pendingImport by remember { mutableStateOf<ImportedParams?>(null) }
     var clipboardImportChecked by remember { mutableStateOf(false) }
     val shareUseBase64 by remember { generationPreferences.observeShareUseBase64() }
@@ -2328,8 +2332,10 @@ fun ModelRunScreen(
                                             prompt = promptField.text,
                                             negativePrompt = negativePromptField.text,
                                             generationTime = null,
-                                            width = currentWidth,
-                                            height = currentHeight,
+                                            // The visible result size (SDXL crops its
+                                            // 1024 canvas to the aspect ratio).
+                                            width = effectiveWidth,
+                                            height = effectiveHeight,
                                             runOnCpu = model?.runOnCpu ?: false,
                                             denoiseStrength = denoiseStrength,
                                             useOpenCL = useOpenCL,
@@ -2337,6 +2343,7 @@ fun ModelRunScreen(
                                             mode = currentMode,
                                         )
                                         shareSourceModelId = modelId
+                                        shareSourceInpaintFix = ModifierOptions.inpaintBlendFix(context)
                                     },
                                     onReset = { showResetConfirmDialog = true },
                                     onDismiss = { showAdvancedSettings = false },
@@ -3482,6 +3489,7 @@ fun ModelRunScreen(
             onShare = {
                 shareSourceParams = generationParams
                 shareSourceModelId = generationParamsModelId
+                shareSourceInpaintFix = null
             },
             onSendToImg2img = {
                 val bmp = currentBitmap
@@ -3980,6 +3988,7 @@ fun ModelRunScreen(
             onShare = {
                 shareSourceParams = params
                 shareSourceModelId = selectedHistoryItem?.modelId
+                shareSourceInpaintFix = null
             },
             onSendToImg2img = {
                 val item = selectedHistoryItem
@@ -4284,7 +4293,10 @@ fun ModelRunScreen(
             onDismiss = {
                 shareSourceParams = null
                 shareSourceModelId = null
+                shareSourceInpaintFix = null
             },
+            modelName = model?.name?.takeIf { shareSourceModelId == modelId },
+            inpaintBlendFix = shareSourceInpaintFix,
         )
     }
 
@@ -4302,6 +4314,19 @@ fun ModelRunScreen(
         }
         ImportParametersDialog(
             imported = imported,
+            current = ImportedParams(
+                prompt = promptField.text,
+                negativePrompt = negativePromptField.text,
+                steps = steps.roundToInt(),
+                cfg = cfg,
+                seed = seed.toLongOrNull(),
+                scheduler = scheduler,
+                denoiseStrength = denoiseStrength,
+                modelId = modelId,
+                width = effectiveWidth,
+                height = effectiveHeight,
+                inpaintBlendFix = ModifierOptions.inpaintBlendFix(context),
+            ),
             clearClipboardInitial = shareClearClipboardOnImport,
             onClearClipboardChanged = { value ->
                 scope.launch {

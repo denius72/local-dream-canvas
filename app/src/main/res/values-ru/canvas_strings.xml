@@ -16,6 +16,17 @@
     <string name="modifiers_description">Параметры, которые меняют стандартное поведение Local Dream за пределами холста. Если выключить параметр, вернётся поведение оригинального приложения.</string>
     <string name="modifier_inpaint_fix">Исправить артефакты inpaint (LCM / DMD2)</string>
     <string name="modifier_inpaint_fix_hint">Убирает текстуры и артефакты при inpaint со scheduler LCM (например, в моделях SDXL DMD2). Другие scheduler не затрагиваются. Выключите, чтобы вернуть поведение оригинального Local Dream.</string>
+
+    <!-- Shared parameters (JSON copy/paste): fork additions -->
+    <string name="params_share_base64_hint">Выключено: читаемый JSON, который можно отредактировать или вставить в чат-ассистент, чтобы изменить промпт (в нём есть краткое описание формата). Включено: одна компактная строка.</string>
+    <string name="params_import_unchanged">без изменений</string>
+    <string name="params_import_other_model">Сделано другой моделью: %1$s. Значения подходят и для этой.</string>
+    <string name="params_import_adjusted">Приведено к допустимому диапазону: %1$s</string>
+    <string name="params_import_dropped_scheduler">Неизвестный scheduler «%1$s» пропущен</string>
+    <string name="params_import_dropped_seed">Неверный seed пропущен</string>
+    <string name="params_import_size">Сделано в %1$d×%2$d (сейчас %3$d×%4$d). Размер не меняется.</string>
+    <string name="params_import_inpaint_fix_on">Сделано с включённым «Исправить артефакты inpaint (LCM / DMD2)»; у вас он выключен и останется выключенным (Настройки → Модификаторы Local Dream).</string>
+    <string name="params_import_inpaint_fix_off">Сделано с выключенным «Исправить артефакты inpaint (LCM / DMD2)»; у вас он включён и останется включённым (Настройки → Модификаторы Local Dream).</string>
     <string name="canvas_opt_long_press">Удержание берёт цвет</string>
     <string name="canvas_opt_long_press_hint">На холсте удерживайте палец или перо неподвижно с инструментом рисования, чтобы включить пипетку; отпустите — и снова рисуете.</string>
     <string name="canvas_opt_loupe">Лупа пипетки</string>

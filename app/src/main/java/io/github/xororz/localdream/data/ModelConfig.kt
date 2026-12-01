@@ -49,8 +49,9 @@ data class ModelConfig(
         private const val TAG = "ModelConfig"
         private const val FILE_NAME = "config.json"
 
-        // Keep in sync with the scheduler options in ModelRunScreen.
-        private val VALID_SCHEDULERS = setOf(
+        // Keep in sync with the scheduler options in ModelRunScreen. Also
+        // used to validate imported shared parameters (ParamShare).
+        val VALID_SCHEDULERS = setOf(
             "dpm", "dpm_karras",
             "dpm_sde", "dpm_sde_karras",
             "euler", "euler_karras",
@@ -59,8 +60,8 @@ data class ModelConfig(
         )
 
         // Keep in sync with the steps/cfg slider ranges in ModelRunScreen.
-        private val STEPS_RANGE = 1f..50f
-        private val CFG_RANGE = 1f..30f
+        val STEPS_RANGE = 1f..50f
+        val CFG_RANGE = 1f..30f
 
         fun read(modelDir: File): ModelConfig? {
             val file = File(modelDir, FILE_NAME)

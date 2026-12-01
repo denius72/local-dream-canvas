@@ -16,6 +16,17 @@
     <string name="modifiers_description">Opções que mudam o comportamento padrão do Local Dream além do canvas. Desligar uma volta ao comportamento do app original.</string>
     <string name="modifier_inpaint_fix">Corrigir artefatos no inpaint (LCM / DMD2)</string>
     <string name="modifier_inpaint_fix_hint">Corrige texturas e artefatos no inpaint com o scheduler LCM (ex.: modelos SDXL DMD2). Os outros schedulers não mudam. Desligue para voltar ao comportamento original do Local Dream.</string>
+
+    <!-- Shared parameters (JSON copy/paste): fork additions -->
+    <string name="params_share_base64_hint">Desligado: JSON legível, para editar ou colar num assistente de chat e mudar o prompt (leva uma descrição curta do formato). Ligado: uma linha compacta.</string>
+    <string name="params_import_unchanged">sem mudança</string>
+    <string name="params_import_other_model">Feito com outro modelo: %1$s. Os valores valem para este também.</string>
+    <string name="params_import_adjusted">Ajustado para a faixa permitida: %1$s</string>
+    <string name="params_import_dropped_scheduler">Scheduler desconhecido \"%1$s\" ignorado</string>
+    <string name="params_import_dropped_seed">Seed inválida ignorada</string>
+    <string name="params_import_size">Feito em %1$d×%2$d (atual %3$d×%4$d). O tamanho não muda.</string>
+    <string name="params_import_inpaint_fix_on">Feito com \"Corrigir artefatos no inpaint (LCM / DMD2)\" ligado; o seu está desligado e continua assim (Configurações → Modificadores do Local Dream).</string>
+    <string name="params_import_inpaint_fix_off">Feito com \"Corrigir artefatos no inpaint (LCM / DMD2)\" desligado; o seu está ligado e continua assim (Configurações → Modificadores do Local Dream).</string>
     <string name="canvas_opt_long_press">Toque longo pega a cor</string>
     <string name="canvas_opt_long_press_hint">No canvas, segure o dedo ou a caneta parado numa ferramenta de desenho para usar o conta-gotas; ao soltar, volta a desenhar.</string>
     <string name="canvas_opt_loupe">Lupa do conta-gotas</string>

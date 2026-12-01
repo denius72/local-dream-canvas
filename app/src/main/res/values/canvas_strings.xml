@@ -21,6 +21,17 @@
     <string name="modifiers_description">Options that change Local Dream\'s default behavior beyond the canvas. Turning one off gives you the original app\'s behavior back.</string>
     <string name="modifier_inpaint_fix">Fix inpaint artifacts (LCM / DMD2)</string>
     <string name="modifier_inpaint_fix_hint">Fixes texture patterns and artifacts when inpainting with the LCM scheduler (e.g. SDXL DMD2 models). Other schedulers are not affected. Turn off for the original Local Dream behavior.</string>
+
+    <!-- Shared parameters (JSON copy/paste): fork additions -->
+    <string name="params_share_base64_hint">Off: readable JSON you can edit, or paste into a chat assistant to change the prompt (it carries a short description of the format). On: one compact line.</string>
+    <string name="params_import_unchanged">unchanged</string>
+    <string name="params_import_other_model">Made with another model: %1$s. The values still apply to this one.</string>
+    <string name="params_import_adjusted">Adjusted to the allowed range: %1$s</string>
+    <string name="params_import_dropped_scheduler">Unknown scheduler \"%1$s\" ignored</string>
+    <string name="params_import_dropped_seed">Invalid seed ignored</string>
+    <string name="params_import_size">Made at %1$d×%2$d (current %3$d×%4$d). The size is not changed.</string>
+    <string name="params_import_inpaint_fix_on">Made with \"Fix inpaint artifacts (LCM / DMD2)\" on; yours is off and stays off (Settings → Local Dream Modifiers).</string>
+    <string name="params_import_inpaint_fix_off">Made with \"Fix inpaint artifacts (LCM / DMD2)\" off; yours is on and stays on (Settings → Local Dream Modifiers).</string>
     <string name="canvas_opt_long_press">Long press picks a color</string>
     <string name="canvas_opt_long_press_hint">In the canvas, hold a finger or the pen still on a drawing tool to use the eyedropper, then lift to go back to drawing.</string>
     <string name="canvas_opt_loupe">Eyedropper magnifier</string>

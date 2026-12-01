@@ -55,7 +55,13 @@ private fun fieldLabel(field: ParamShareField): String = when (field) {
 }
 
 @Composable
-private fun FieldRow(field: ParamShareField, checked: Boolean, preview: String?, onToggle: () -> Unit) {
+private fun FieldRow(
+    field: ParamShareField,
+    checked: Boolean,
+    preview: String?,
+    onToggle: () -> Unit,
+    labelSuffix: String? = null,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -68,7 +74,7 @@ private fun FieldRow(field: ParamShareField, checked: Boolean, preview: String?,
         Spacer(modifier = Modifier.width(4.dp))
         Column(modifier = Modifier.fillMaxWidth()) {
             Text(
-                fieldLabel(field),
+                labelSuffix?.let { "${fieldLabel(field)} · $it" } ?: fieldLabel(field),
                 style = MaterialTheme.typography.titleSmall,
             )
             preview?.takeIf { it.isNotBlank() }?.let {
@@ -150,7 +156,7 @@ fun ShareParametersDialog(
                 Spacer(modifier = Modifier.height(4.dp))
                 SwitchRow(
                     title = stringResource(R.string.share_use_base64),
-                    hint = stringResource(R.string.share_use_base64_hint),
+                    hint = stringResource(R.string.params_share_base64_hint),
                     checked = useBase64,
                     onCheckedChange = {
                         useBase64 = it
@@ -303,8 +309,61 @@ fun ReproduceParametersDialog(
 }
 
 @Composable
+// Same formatting for imported and current values, so "unchanged" compares
+// what the user sees.
+private fun previewOf(p: ImportedParams, field: ParamShareField): String? = when (field) {
+    ParamShareField.PROMPT -> p.prompt
+    ParamShareField.NEGATIVE_PROMPT -> p.negativePrompt
+    ParamShareField.STEPS -> p.steps?.toString()
+    ParamShareField.CFG -> p.cfg?.let { "%.1f".format(it) }
+    ParamShareField.SEED -> p.seed?.toString()
+    ParamShareField.SCHEDULER -> p.scheduler?.let { schedulerDisplayName(it) }
+    ParamShareField.DENOISE_STRENGTH -> p.denoiseStrength?.let { "%.2f".format(it) }
+    ParamShareField.MODE -> p.mode?.name?.lowercase()
+}
+
+// Context lines above the field list: different model, clamped or dropped
+// values, and settings the import does not change (size, inpaint fix).
+@Composable
+private fun importNotes(imported: ImportedParams, current: ImportedParams?): List<String> {
+    val notes = mutableListOf<String>()
+    val otherModel = imported.modelId != null && current?.modelId != null && imported.modelId != current.modelId
+    if (otherModel) {
+        notes += stringResource(R.string.params_import_other_model, imported.modelName ?: imported.modelId.orEmpty())
+    }
+    if (imported.adjusted.isNotEmpty()) {
+        val names = imported.adjusted.sortedBy { it.ordinal }.map { fieldLabel(it) }.joinToString(", ")
+        notes += stringResource(R.string.params_import_adjusted, names)
+    }
+    imported.droppedScheduler?.let { notes += stringResource(R.string.params_import_dropped_scheduler, it) }
+    if (imported.droppedSeed) notes += stringResource(R.string.params_import_dropped_seed)
+    val importedSize = imported.width?.let { w -> imported.height?.let { h -> w to h } }
+    val currentSize = current?.width?.let { w -> current.height?.let { h -> w to h } }
+    if (importedSize != null && currentSize != null && importedSize != currentSize) {
+        notes += stringResource(
+            R.string.params_import_size,
+            importedSize.first,
+            importedSize.second,
+            currentSize.first,
+            currentSize.second,
+        )
+    }
+    val fix = imported.inpaintBlendFix
+    if (fix != null && current?.inpaintBlendFix != null && fix != current.inpaintBlendFix) {
+        notes += stringResource(if (fix) R.string.params_import_inpaint_fix_on else R.string.params_import_inpaint_fix_off)
+    }
+    return notes
+}
+
+/**
+ * [current] holds the screen's values in the same shape (including model id,
+ * visible size and the inpaint-fix setting); when given, unchanged fields are
+ * marked and context notes are shown.
+ */
+@Composable
 fun ImportParametersDialog(
     imported: ImportedParams,
+    current: ImportedParams? = null,
     clearClipboardInitial: Boolean,
     onClearClipboardChanged: (Boolean) -> Unit,
     onApply: (selected: Set<ParamShareField>, clearClipboard: Boolean) -> Unit,
@@ -331,29 +390,22 @@ fun ImportParametersDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                importNotes(imported, current).forEach { note ->
+                    Text(
+                        note,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.tertiary,
+                    )
+                }
+                val unchangedLabel = stringResource(R.string.params_import_unchanged)
                 available.forEach { field ->
-                    val preview = when (field) {
-                        ParamShareField.PROMPT -> imported.prompt
-
-                        ParamShareField.NEGATIVE_PROMPT -> imported.negativePrompt
-
-                        ParamShareField.STEPS -> imported.steps?.toString()
-
-                        ParamShareField.CFG -> imported.cfg?.let { "%.1f".format(it) }
-
-                        ParamShareField.SEED -> imported.seed?.toString()
-
-                        ParamShareField.SCHEDULER -> schedulerDisplayName(imported.scheduler)
-
-                        ParamShareField.DENOISE_STRENGTH ->
-                            imported.denoiseStrength?.let { "%.2f".format(it) }
-
-                        ParamShareField.MODE -> imported.mode?.name?.lowercase()
-                    }
+                    val preview = previewOf(imported, field)
+                    val unchanged = current != null && previewOf(current, field) == preview
                     FieldRow(
                         field = field,
                         checked = field in selected.value,
                         preview = preview,
+                        labelSuffix = if (unchanged) unchangedLabel else null,
                         onToggle = {
                             selected.value = if (field in selected.value) {
                                 selected.value - field
@@ -402,6 +454,10 @@ fun ShareParamsFlow(
     onUseBase64Changed: (Boolean) -> Unit,
     onDismiss: () -> Unit,
     onCopied: () -> Unit = {},
+    modelName: String? = null,
+    // The "Fix inpaint artifacts (LCM / DMD2)" setting the parameters go with;
+    // null when unknown (history items don't record it).
+    inpaintBlendFix: Boolean? = null,
 ) {
     val context = LocalContext.current
     val msgShareCopied = stringResource(R.string.share_copied)
@@ -447,7 +503,14 @@ fun ShareParamsFlow(
         useBase64Initial = useBase64Initial,
         onUseBase64Changed = onUseBase64Changed,
         onConfirm = { selectedFields, useBase64 ->
-            val json = ParamShare.buildJson(source, modelId, selectedFields)
+            val json = ParamShare.buildJson(
+                params = source,
+                modelId = modelId,
+                fields = selectedFields,
+                modelName = modelName,
+                inpaintBlendFix = inpaintBlendFix,
+                pretty = !useBase64,
+            )
             val payload = ParamShare.encodeForClipboard(json, useBase64)
             val clipboard =
                 context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager

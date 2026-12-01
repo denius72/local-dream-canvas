@@ -16,6 +16,17 @@
     <string name="modifiers_description">Opciones que cambian el comportamiento predeterminado de Local Dream más allá del canvas. Al desactivar una, vuelves al comportamiento de la app original.</string>
     <string name="modifier_inpaint_fix">Corregir artefactos en el inpaint (LCM / DMD2)</string>
     <string name="modifier_inpaint_fix_hint">Corrige texturas y artefactos al hacer inpaint con el scheduler LCM (p. ej., modelos SDXL DMD2). Los demás schedulers no cambian. Desactívalo para volver al comportamiento original de Local Dream.</string>
+
+    <!-- Shared parameters (JSON copy/paste): fork additions -->
+    <string name="params_share_base64_hint">Desactivado: JSON legible, para editarlo o pegarlo en un asistente de chat y cambiar el prompt (incluye una breve descripción del formato). Activado: una línea compacta.</string>
+    <string name="params_import_unchanged">sin cambios</string>
+    <string name="params_import_other_model">Hecho con otro modelo: %1$s. Los valores también sirven para este.</string>
+    <string name="params_import_adjusted">Ajustado al rango permitido: %1$s</string>
+    <string name="params_import_dropped_scheduler">Scheduler desconocido \"%1$s\" ignorado</string>
+    <string name="params_import_dropped_seed">Seed no válida ignorada</string>
+    <string name="params_import_size">Hecho a %1$d×%2$d (actual %3$d×%4$d). El tamaño no cambia.</string>
+    <string name="params_import_inpaint_fix_on">Hecho con \"Corregir artefactos en el inpaint (LCM / DMD2)\" activado; el tuyo está desactivado y sigue así (Ajustes → Modificadores de Local Dream).</string>
+    <string name="params_import_inpaint_fix_off">Hecho con \"Corregir artefactos en el inpaint (LCM / DMD2)\" desactivado; el tuyo está activado y sigue así (Ajustes → Modificadores de Local Dream).</string>
     <string name="canvas_opt_long_press">Mantener pulsado toma el color</string>
     <string name="canvas_opt_long_press_hint">En el canvas, deja el dedo o el lápiz quieto con una herramienta de dibujo para usar el cuentagotas; al soltar, vuelves a dibujar.</string>
     <string name="canvas_opt_loupe">Lupa del cuentagotas</string>
