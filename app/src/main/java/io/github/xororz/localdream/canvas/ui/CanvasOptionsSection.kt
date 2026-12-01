@@ -1,7 +1,5 @@
 package io.github.xororz.localdream.canvas.ui
 
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.platform.LocalResources
 import android.content.Intent
 import android.net.Uri
@@ -16,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -41,20 +40,20 @@ import androidx.core.content.edit
 import io.github.xororz.localdream.BuildConfig
 import io.github.xororz.localdream.R
 import io.github.xororz.localdream.canvas.CanvasOptions
+import io.github.xororz.localdream.data.ModifierOptions
 import io.github.xororz.localdream.utils.PromptMetadataSetting
 import io.github.xororz.localdream.utils.UpdateChecker
 import kotlinx.coroutines.launch
 
 /**
- * Settings section holding every option this fork adds, kept apart from
- * upstream's settings. ModelListScreen calls it once, at the top.
+ * Settings section for the canvas editor's own options. ModelListScreen shows
+ * it at the top of Settings, after [ForkUpdateCheckCard] and before
+ * [LocalDreamModifiersSection].
  */
 @Composable
 fun LocalDreamCanvasOptionsSection() {
     val context = LocalContext.current
     val prefs = remember { CanvasOptions.prefs(context) }
-    val scope = rememberCoroutineScope()
-    val resources = LocalResources.current
 
     Column {
         Row(
@@ -80,61 +79,6 @@ fun LocalDreamCanvasOptionsSection() {
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         ) {
-            // Check for updates
-            var checking by remember { mutableStateOf(false) }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(enabled = !checking) {
-                        checking = true
-                        scope.launch {
-                            val result = UpdateChecker.check()
-                            checking = false
-                            when (result) {
-                                is UpdateChecker.Result.NewVersion -> {
-                                    Toast.makeText(context, resources.getString(R.string.canvas_update_found, result.name), Toast.LENGTH_SHORT).show()
-                                    runCatching {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(result.url)))
-                                    }
-                                }
-                                UpdateChecker.Result.UpToDate ->
-                                    Toast.makeText(context, R.string.canvas_update_latest, Toast.LENGTH_SHORT).show()
-                                UpdateChecker.Result.Failed ->
-                                    Toast.makeText(context, R.string.canvas_update_failed, Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    }
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.canvas_update_check), style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        stringResource(R.string.canvas_update_check_hint, BuildConfig.VERSION_NAME),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (checking) {
-                    CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                } else {
-                    Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            Divider()
-
-            var savePromptMetadata by remember { mutableStateOf(PromptMetadataSetting.enabled) }
-            OptionSwitch(
-                title = stringResource(R.string.canvas_opt_metadata),
-                description = stringResource(R.string.canvas_opt_metadata_hint),
-                checked = savePromptMetadata,
-            ) {
-                savePromptMetadata = it
-                PromptMetadataSetting.set(context, it)
-            }
-            Divider()
-
             var longPress by remember {
                 mutableStateOf(prefs.getBoolean(CanvasOptions.KEY_EYEDROPPER_LONG_PRESS, CanvasOptions.DEFAULT_LONG_PRESS))
             }
@@ -188,9 +132,123 @@ fun LocalDreamCanvasOptionsSection() {
                 }
             }
         }
-        // Also a fork setting; it keeps its own card.
-        Spacer(Modifier.height(24.dp))
-        io.github.xororz.localdream.ui.screens.BackendPortSection()
+    }
+}
+
+/**
+ * "Check for updates of this fork", on its own at the very top of Settings,
+ * outside both fork sections.
+ */
+@Composable
+fun ForkUpdateCheckCard() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val resources = LocalResources.current
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        var checking by remember { mutableStateOf(false) }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = !checking) {
+                    checking = true
+                    scope.launch {
+                        val result = UpdateChecker.check()
+                        checking = false
+                        when (result) {
+                            is UpdateChecker.Result.NewVersion -> {
+                                Toast.makeText(context, resources.getString(R.string.canvas_update_found, result.name), Toast.LENGTH_SHORT).show()
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(result.url)))
+                                }
+                            }
+                            UpdateChecker.Result.UpToDate ->
+                                Toast.makeText(context, R.string.canvas_update_latest, Toast.LENGTH_SHORT).show()
+                            UpdateChecker.Result.Failed ->
+                                Toast.makeText(context, R.string.canvas_update_failed, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.canvas_update_check), style = MaterialTheme.typography.titleSmall)
+                Text(
+                    stringResource(R.string.canvas_update_check_hint, BuildConfig.VERSION_NAME),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (checking) {
+                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+            } else {
+                Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/**
+ * Fork options that change Local Dream's default behaviour beyond the canvas.
+ * Each one says what turning it off restores, so upstream's behaviour stays
+ * one switch away.
+ */
+@Composable
+fun LocalDreamModifiersSection() {
+    val context = LocalContext.current
+
+    Column {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(bottom = 4.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Default.Tune,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(stringResource(R.string.modifiers_title), style = MaterialTheme.typography.titleMedium)
+        }
+        Text(
+            stringResource(R.string.modifiers_description),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 12.dp),
+        )
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        ) {
+            // The A1111 PNG metadata switch keeps its "app_prefs" key; only
+            // its place on screen moved here.
+            var savePromptMetadata by remember { mutableStateOf(PromptMetadataSetting.enabled) }
+            OptionSwitch(
+                title = stringResource(R.string.canvas_opt_metadata),
+                description = stringResource(R.string.canvas_opt_metadata_hint),
+                checked = savePromptMetadata,
+            ) {
+                savePromptMetadata = it
+                PromptMetadataSetting.set(context, it)
+            }
+            Divider()
+
+            var inpaintBlendFix by remember { mutableStateOf(ModifierOptions.inpaintBlendFix(context)) }
+            OptionSwitch(
+                title = stringResource(R.string.modifier_inpaint_fix),
+                description = stringResource(R.string.modifier_inpaint_fix_hint),
+                checked = inpaintBlendFix,
+            ) {
+                inpaintBlendFix = it
+                ModifierOptions.setInpaintBlendFix(context, it)
+            }
+        }
     }
 }
 

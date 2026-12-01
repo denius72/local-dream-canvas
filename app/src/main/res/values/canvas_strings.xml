@@ -15,6 +15,12 @@
     <string name="canvas_update_failed">Could not check for updates</string>
     <string name="canvas_opt_metadata">Save prompt in image metadata</string>
     <string name="canvas_opt_metadata_hint">Saved PNGs include the prompt and settings (A1111 format), so they can be loaded back later. Turn off for plain images like upstream Local Dream.</string>
+
+    <!-- Settings: Local Dream Modifiers (fork options that change upstream behavior) -->
+    <string name="modifiers_title">Local Dream Modifiers</string>
+    <string name="modifiers_description">Options that change Local Dream\'s default behavior beyond the canvas. Turning one off gives you the original app\'s behavior back.</string>
+    <string name="modifier_inpaint_fix">Fix inpaint artifacts (LCM / DMD2)</string>
+    <string name="modifier_inpaint_fix_hint">Fixes texture patterns and artifacts when inpainting with the LCM scheduler (e.g. SDXL DMD2 models). Other schedulers are not affected. Turn off for the original Local Dream behavior.</string>
     <string name="canvas_opt_long_press">Long press picks a color</string>
     <string name="canvas_opt_long_press_hint">In the canvas, hold a finger or the pen still on a drawing tool to use the eyedropper, then lift to go back to drawing.</string>
     <string name="canvas_opt_loupe">Eyedropper magnifier</string>

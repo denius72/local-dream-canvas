@@ -36,6 +36,9 @@ inline GenerationRequest parseGenerationRequest(const nlohmann::json &json,
   req.use_opencl = json.value("use_opencl", false);
   req.show_diffusion_process = json.value("show_diffusion_process", false);
   req.show_diffusion_stride = json.value("show_diffusion_stride", 1);
+  // Fork: on unless the client opts out, so controllers that predate the
+  // field (upstream apps, the web page) also get the fix.
+  req.inpaint_blend_fix = json.value("inpaint_blend_fix", true);
   req.seed = json.value(
       "seed", (unsigned)hashSeed(
                   std::chrono::system_clock::now().time_since_epoch().count()));

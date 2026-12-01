@@ -93,6 +93,11 @@ struct GenerationRequest {
   // (txt2img / img2img-with-aspect). Used to decide whether to laplacian-blend
   // the decoded image against the original after generation.
   bool user_supplied_mask = false;
+  // Fork option ("inpaint_blend_fix", default on): noise the original to the
+  // next timestep when re-imposing it outside the mask (see the mask blend at
+  // the end of the denoising loop). Off restores upstream Local Dream's
+  // behaviour. Applied with the LCM scheduler only for now.
+  bool inpaint_blend_fix = true;
 
   // Ultrafix: tiled img2img over an arbitrarily large (upscaled) input.
   // VAE encode, every UNet denoising step and the final decode all run as
@@ -1219,10 +1224,36 @@ inline GenerationResult Pipeline::generate(
         }
       }
 
+      // Re-impose the original outside the mask. After step() the latent sits
+      // at the NEXT timestep's noise level, so the original must be noised to
+      // timesteps(i + 1), and on the final step it must be the clean latent
+      // (diffusers' SDXL inpaint pipeline does the same). Upstream noises to
+      // the current timestep, which leaves the outside one level too noisy
+      // every step and still noisy in the decoded latent - invisible with
+      // 20-30 steps, but with few-step LCM (DMD2: 8 steps) the final latent
+      // kept noise std ~0.4 outside the mask, which leaked through the soft
+      // mask edge and the VAE decoder as skin-texture artifacts.
+      //
+      // Only LCM actually changes: Euler/DPM/FlowMatch add_noise ignore the
+      // timestep argument and read the scheduler's own step index (already
+      // i + 1 here, sigma 0 after the last step), so both branches give the
+      // same result for them. The LCM gate is risk management until the
+      // regression pass across schedulers is done.
       if (req.has_mask) {
-        xt::xarray<int> t_xt = {(int)(timesteps(i))};
-        xt::xarray<float> orig_noised =
-            scheduler->add_noise(original_latents, latents_noise, t_xt);
+        const bool fixed_blend =
+            req.inpaint_blend_fix && req.scheduler_type == "lcm";
+        xt::xarray<float> orig_noised;
+        if (!fixed_blend) {
+          xt::xarray<int> t_xt = {(int)(timesteps(i))};
+          orig_noised =
+              scheduler->add_noise(original_latents, latents_noise, t_xt);
+        } else if (i + 1 < (int)timesteps.size()) {
+          xt::xarray<int> t_next = {(int)(timesteps(i + 1))};
+          orig_noised =
+              scheduler->add_noise(original_latents, latents_noise, t_next);
+        } else {
+          orig_noised = original_latents;
+        }
         latents = xt::eval(orig_noised * (1.0f - mask) + latents * mask);
       }
 

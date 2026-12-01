@@ -10,6 +10,12 @@
     <string name="canvas_update_failed">Não foi possível verificar</string>
     <string name="canvas_opt_metadata">Salvar o prompt nos metadados da imagem</string>
     <string name="canvas_opt_metadata_hint">Os PNGs salvos levam o prompt e as configurações (formato A1111), para dar para carregar de volta depois. Desligue para imagens sem metadados, como no Local Dream original.</string>
+
+    <!-- Settings: Local Dream Modifiers (fork options that change upstream behavior) -->
+    <string name="modifiers_title">Modificadores do Local Dream</string>
+    <string name="modifiers_description">Opções que mudam o comportamento padrão do Local Dream além do canvas. Desligar uma volta ao comportamento do app original.</string>
+    <string name="modifier_inpaint_fix">Corrigir artefatos no inpaint (LCM / DMD2)</string>
+    <string name="modifier_inpaint_fix_hint">Corrige texturas e artefatos no inpaint com o scheduler LCM (ex.: modelos SDXL DMD2). Os outros schedulers não mudam. Desligue para voltar ao comportamento original do Local Dream.</string>
     <string name="canvas_opt_long_press">Toque longo pega a cor</string>
     <string name="canvas_opt_long_press_hint">No canvas, segure o dedo ou a caneta parado numa ferramenta de desenho para usar o conta-gotas; ao soltar, volta a desenhar.</string>
     <string name="canvas_opt_loupe">Lupa do conta-gotas</string>

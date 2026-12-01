@@ -1248,8 +1248,13 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                     verticalArrangement = Arrangement.spacedBy(24.dp),
                     contentPadding = PaddingValues(vertical = 16.dp),
                 ) {
-                    // Options added by the Local Dream Canvas fork
+                    // Options added by the Local Dream Canvas fork: the update
+                    // check on its own, the canvas editor's options, then the
+                    // switches that change Local Dream's default behaviour.
+                    item { io.github.xororz.localdream.canvas.ui.ForkUpdateCheckCard() }
                     item { io.github.xororz.localdream.canvas.ui.LocalDreamCanvasOptionsSection() }
+                    item { io.github.xororz.localdream.canvas.ui.LocalDreamModifiersSection() }
+                    item { BackendPortSection() }
                     // Download source settings section
                     item {
                         Column {

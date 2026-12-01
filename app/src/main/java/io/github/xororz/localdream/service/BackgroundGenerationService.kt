@@ -13,6 +13,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.graphics.createBitmap
 import io.github.xororz.localdream.R
+import io.github.xororz.localdream.data.ModifierOptions
 import io.github.xororz.localdream.utils.Http
 import java.io.BufferedReader
 import java.io.File
@@ -306,6 +307,7 @@ class BackgroundGenerationService : Service() {
                 // the full image (the backend rejects it as well).
                 put("show_diffusion_process", if (ultrafix) false else showProcess)
                 put("show_diffusion_stride", showStride)
+                put("inpaint_blend_fix", ModifierOptions.inpaintBlendFix(applicationContext))
                 if (ultrafix) {
                     put("ultrafix", true)
                     put("tile_size", ultrafixTileSize)

@@ -10,6 +10,12 @@
     <string name="canvas_update_failed">Не удалось проверить обновления</string>
     <string name="canvas_opt_metadata">Сохранять промпт в метаданных изображения</string>
     <string name="canvas_opt_metadata_hint">Сохранённые PNG содержат промпт и параметры (формат A1111), чтобы их можно было загрузить позже. Выключите, чтобы сохранять изображения без метаданных, как в оригинальном Local Dream.</string>
+
+    <!-- Settings: Local Dream Modifiers (fork options that change upstream behavior) -->
+    <string name="modifiers_title">Модификаторы Local Dream</string>
+    <string name="modifiers_description">Параметры, которые меняют стандартное поведение Local Dream за пределами холста. Если выключить параметр, вернётся поведение оригинального приложения.</string>
+    <string name="modifier_inpaint_fix">Исправить артефакты inpaint (LCM / DMD2)</string>
+    <string name="modifier_inpaint_fix_hint">Убирает текстуры и артефакты при inpaint со scheduler LCM (например, в моделях SDXL DMD2). Другие scheduler не затрагиваются. Выключите, чтобы вернуть поведение оригинального Local Dream.</string>
     <string name="canvas_opt_long_press">Удержание берёт цвет</string>
     <string name="canvas_opt_long_press_hint">На холсте удерживайте палец или перо неподвижно с инструментом рисования, чтобы включить пипетку; отпустите — и снова рисуете.</string>
     <string name="canvas_opt_loupe">Лупа пипетки</string>

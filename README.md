@@ -12,10 +12,11 @@
 </div>
 
 This is an unofficial fork of [xororz/local-dream](https://github.com/xororz/local-dream).
-The generation engine and the models are the upstream ones; the canvas, for
-drawing and painting together with the AI, is the reason to use this fork. A few
-smaller extras are listed further down. Don't care about the canvas? The fork
-works as a regular Local Dream too: skip the canvas and enjoy the extras.
+The generation engine and the models are the upstream ones (plus one inpaint
+fix, listed below); the canvas, for drawing and painting together with the AI,
+is the reason to use this fork. A few smaller extras are listed further down.
+Don't care about the canvas? The fork works as a regular Local Dream too: skip
+the canvas and enjoy the extras.
 
 Upstream Local Dream only lets you scribble on top of an image you picked for
 img2img. Here the canvas is a full drawing screen, with its tools laid out like
@@ -67,10 +68,20 @@ MediBang Paint.
 
 ## Differences from vanilla Local Dream (besides the canvas)
 
-Small extras in the app underneath, same engine and models as upstream:
+Small extras in the app underneath, same models as upstream. Anything that
+changes upstream behavior outside the canvas has a switch in **Settings → Local
+Dream Modifiers**, so the original behavior is one switch away.
 
+- **Inpaint fix for the LCM scheduler (SDXL DMD2 models)**: inpainting with LCM
+  no longer leaves texture patterns and artifacts in the repainted area (skin
+  "tattoos", melted spots). Upstream noises the kept area to the wrong step when
+  it puts it back after each denoising step; with LCM's few steps that noise
+  survives into the final image. Other schedulers are not affected. On by
+  default; turn off **Fix inpaint artifacts (LCM / DMD2)** for the upstream
+  behavior.
 - **Prompt in saved PNGs**, in the A1111 `parameters` format (Civitai, ComfyUI
-  and most viewers read it). On by default; turn it off for plain images.
+  and most viewers read it). On by default; turn it off (Local Dream Modifiers)
+  for plain images.
 - **Background saving fix**: images that finish while the app is minimized or
   the screen is locked are saved (upstream drops them). Careful with batches in
   your pocket: the phone can get very hot, unless you wanted a pocket heater.
@@ -83,10 +94,9 @@ Small extras in the app underneath, same engine and models as upstream:
   something else, e.g. 8091.
 - **Portuguese, Spanish and Russian** translations for the whole app (on top of
   upstream's Japanese, Korean and Chinese).
-- A **Local Dream Canvas Options** section at the top of Settings, holding the
-  options this fork adds.
-- A **Check for updates of this fork** button (Settings → Local Dream Canvas
-  Options) that opens the latest release page on GitHub.
+- At the top of Settings: a **Check for updates of this fork** button that
+  opens the latest release page on GitHub, then the **Local Dream Canvas
+  Options** (canvas editor settings) and **Local Dream Modifiers** sections.
 - No NSFW filter build: only the `basic` flavor exists.
 
 ## Install
@@ -140,13 +150,23 @@ not write the prompt into its PNGs.
 ## Building
 
 The native backend is not built by Gradle. As in upstream, `app/src/main/jniLibs`
-and the QNN libraries are not in git. The quickest way to get them is from the
-official upstream APK of the matching version (the one *without* `_with_filter`):
+and the QNN libraries are not in git. Most of them can come from the official
+upstream APK of the matching version (the one *without* `_with_filter`):
 
-- `lib/arm64-v8a/libstable_diffusion_core.so` and `libdit_engine.so` go to
-  `app/src/main/jniLibs/arm64-v8a/`
+- `lib/arm64-v8a/libdit_engine.so` goes to `app/src/main/jniLibs/arm64-v8a/`
 - `assets/qnnlibs/`, `assets/ditlibs/` and `assets/licenses/qnn-*` go to the same
   paths under `app/src/main/`
+
+`libstable_diffusion_core.so` has to be built from this repo, because the fork
+changes it (the inpaint fix above); upstream's copy runs but lacks the fix. It
+needs the submodules (`git submodule update --init --recursive`), Android NDK
+**r28** (r29 miscompiles it, see upstream commit `6793414`), the Qualcomm AI
+Runtime (QNN) SDK `2.51.0.260929` in `QNN_SDK_ROOT`, and Rust with the
+`aarch64-linux-android` target. Recent Rust rejects a lint in
+`tokenizers-cpp`; build with `CARGO_ENCODED_RUSTFLAGS=-Adangerous_implicit_autorefs`.
+Build it with `app/src/main/cpp/build.sh` (point `ANDROID_NDK_ROOT` in
+`CMakePresets.json` at your NDK, or configure by hand with the same cache
+variables).
 
 Then:
 
