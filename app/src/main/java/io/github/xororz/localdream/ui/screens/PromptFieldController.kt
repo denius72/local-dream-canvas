@@ -23,6 +23,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import io.github.xororz.localdream.data.TagAutocompleteRepository
 import io.github.xororz.localdream.data.TagSuggestion
 import io.github.xororz.localdream.ui.components.PromptTagTextField
+import io.github.xororz.localdream.utils.Wildcards
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -238,14 +239,21 @@ internal fun PromptTokenCountEffect(
     controller: PromptFieldController,
     backendReady: Boolean,
     backendHost: String,
+    wildcards: Boolean = false,
 ) {
-    LaunchedEffect(controller.text, backendReady, backendHost) {
+    LaunchedEffect(controller.text, backendReady, backendHost, wildcards) {
         if (!backendReady) return@LaunchedEffect
         delay(400)
-        val result = tokenizePromptRequest(controller.text, backendHost) ?: return@LaunchedEffect
+        // With wildcards only one option per group reaches the model: count
+        // the longest prompt they can produce instead of every option. The
+        // overflow shading is skipped then, since its offset would point into
+        // the resolved text, not the one in the field.
+        val text = controller.text
+        val counted = if (wildcards) Wildcards.longest(text) else text
+        val result = tokenizePromptRequest(counted, backendHost) ?: return@LaunchedEffect
         controller.tokenCount = result.count
         controller.tokenMax = result.maxLength
-        controller.overflowOffset = result.overflowOffset
+        controller.overflowOffset = if (counted == text) result.overflowOffset else -1
     }
 }
 

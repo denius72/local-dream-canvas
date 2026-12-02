@@ -20,6 +20,8 @@
     <!-- Generation queue (fork) -->
     <string name="modifier_queue">Cola de generación</string>
     <string name="modifier_queue_hint">El botón Generar sigue disponible mientras se crea una imagen: cada toque pone en cola una copia de los ajustes actuales, así puedes cambiar el prompt y volver a encolar enseguida. La cola dura mientras la pantalla del modelo esté abierta. Desactívalo para volver al comportamiento original de Local Dream.</string>
+    <string name="modifier_wildcards">Comodines en el prompt</string>
+    <string name="modifier_wildcards_hint">{pelirrojo|rubio|moreno} en un prompt elige una opción para cada imagen (cada imagen de la cola o del lote vuelve a elegir; {2::a|b} da peso a una opción). El historial guarda el prompt que se usó. Desactívalo para que las llaves sean texto normal, como en el Local Dream original.</string>
     <string name="queue_title">Cola · %1$d en espera</string>
     <string name="queue_eta">Quedan unos %1$s</string>
     <string name="queue_clear_finished">Borrar terminados</string>

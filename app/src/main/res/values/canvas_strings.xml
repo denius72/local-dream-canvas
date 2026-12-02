@@ -25,6 +25,8 @@
     <!-- Generation queue (fork) -->
     <string name="modifier_queue">Generation queue</string>
     <string name="modifier_queue_hint">Generate stays available while an image is being made: each tap queues a snapshot of the current settings, so you can change the prompt and queue again right away. The queue lasts while the model screen is open. Turn off for the original Local Dream behavior.</string>
+    <string name="modifier_wildcards">Prompt wildcards</string>
+    <string name="modifier_wildcards_hint">{red|blond|black} in a prompt picks one option for every image (each queued or batch image draws again; {2::a|b} weights an option). The history keeps the prompt that ran. Turn off to keep braces as plain text, like the original Local Dream.</string>
     <string name="queue_title">Queue · %1$d waiting</string>
     <string name="queue_eta">About %1$s left</string>
     <string name="queue_clear_finished">Clear finished</string>

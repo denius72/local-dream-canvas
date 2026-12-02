@@ -102,6 +102,11 @@ Dream Modifiers**, so the original behavior is one switch away.
   detected and the option is disabled). While the switch is on, the region
   prompts are also kept in the history, in the PNG metadata (a `Regions` key)
   and in shared parameters, and strips can be re-applied from there.
+- **Prompt wildcards**: `{red|blond|black} hair` picks one option for every
+  image (each queued or batch image draws again). Options can be empty
+  (`{|hat}`), nest, and carry a weight (`{2::a|b}`); `{word}` without `|` and
+  `\{ \}` stay plain text. The history and PNG metadata keep the prompt that
+  actually ran. On by default; turn it off to keep braces as plain text.
 - **Shared parameters as readable JSON**: with Base64 off, the shared
   parameters are indented JSON with a short description of the format, so a
   chat assistant can edit the prompt and hand it back. Import finds the JSON

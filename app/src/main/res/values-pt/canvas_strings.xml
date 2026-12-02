@@ -20,6 +20,8 @@
     <!-- Generation queue (fork) -->
     <string name="modifier_queue">Fila de geração</string>
     <string name="modifier_queue_hint">O botão Gerar continua disponível enquanto uma imagem é feita: cada toque enfileira um retrato das configurações atuais, então dá para mudar o prompt e enfileirar de novo na hora. A fila dura enquanto a tela do modelo estiver aberta. Desligue para voltar ao comportamento original do Local Dream.</string>
+    <string name="modifier_wildcards">Wildcards no prompt</string>
+    <string name="modifier_wildcards_hint">{ruivo|loiro|moreno} no prompt sorteia uma opção para cada imagem (cada imagem da fila ou do batch sorteia de novo; {2::a|b} dá peso a uma opção). O histórico guarda o prompt que rodou. Desligue para manter as chaves como texto comum, como no Local Dream original.</string>
     <string name="queue_title">Fila · %1$d esperando</string>
     <string name="queue_eta">Cerca de %1$s restantes</string>
     <string name="queue_clear_finished">Limpar concluídos</string>

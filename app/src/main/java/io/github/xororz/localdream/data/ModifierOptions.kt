@@ -48,4 +48,16 @@ object ModifierOptions {
     fun setRegionalPrompting(context: Context, value: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean(KEY_REGIONAL_PROMPTING, value) }
     }
+
+    // Prompt wildcards: {a|b|c} picks one option per image (utils/Wildcards).
+    // Off keeps braces as plain prompt text, as upstream does.
+    private const val KEY_WILDCARDS = "prompt_wildcards"
+    private const val DEFAULT_WILDCARDS = true
+
+    fun wildcards(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        .getBoolean(KEY_WILDCARDS, DEFAULT_WILDCARDS)
+
+    fun setWildcards(context: Context, value: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean(KEY_WILDCARDS, value) }
+    }
 }

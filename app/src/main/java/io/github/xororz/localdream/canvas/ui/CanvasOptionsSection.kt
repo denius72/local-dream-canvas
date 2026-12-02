@@ -262,6 +262,17 @@ fun LocalDreamModifiersSection() {
             }
             Divider()
 
+            var wildcards by remember { mutableStateOf(ModifierOptions.wildcards(context)) }
+            OptionSwitch(
+                title = stringResource(R.string.modifier_wildcards),
+                description = stringResource(R.string.modifier_wildcards_hint),
+                checked = wildcards,
+            ) {
+                wildcards = it
+                ModifierOptions.setWildcards(context, it)
+            }
+            Divider()
+
             var regionalPrompting by remember { mutableStateOf(ModifierOptions.regionalPrompting(context)) }
             OptionSwitch(
                 title = stringResource(R.string.modifier_regional),

@@ -169,6 +169,7 @@ import io.github.xororz.localdream.utils.ImportedParams
 import io.github.xororz.localdream.utils.LogCapture
 import io.github.xororz.localdream.utils.ParamShare
 import io.github.xororz.localdream.utils.ParamShareField
+import io.github.xororz.localdream.utils.Wildcards
 import io.github.xororz.localdream.utils.performUpscale
 import io.github.xororz.localdream.utils.reportImage
 import io.github.xororz.localdream.canvas.CanvasGenParams
@@ -404,6 +405,12 @@ fun ModelRunScreen(
     // Queued in tap order even though the file copies run off the main thread.
     val enqueueMutex = remember { Mutex() }
     val queueActive = queueRunner?.isActive == true
+
+    // Prompt wildcards (fork, Settings → Local Dream Modifiers): {a|b} picks one
+    // option for every image (each queued job / batch image draws again), so
+    // the history and PNG metadata get the prompt that actually ran.
+    val wildcardsEnabled = remember { ModifierOptions.wildcards(context) }
+    fun wc(text: String): String = if (wildcardsEnabled) Wildcards.resolve(text) else text
 
     // Regional prompting (fork, beta; Settings → Local Dream Modifiers).
     // Needs a backend that announces "regions" on /health (this fork's), and
@@ -729,8 +736,8 @@ fun ModelRunScreen(
     promptField.onTextCommitted = { saveAllFields() }
     negativePromptField.onTextCommitted = { saveAllFields() }
 
-    PromptTokenCountEffect(promptField, backendReady = backendReady, backendHost = backendHost)
-    PromptTokenCountEffect(negativePromptField, backendReady = backendReady, backendHost = backendHost)
+    PromptTokenCountEffect(promptField, backendReady = backendReady, backendHost = backendHost, wildcards = wildcardsEnabled)
+    PromptTokenCountEffect(negativePromptField, backendReady = backendReady, backendHost = backendHost, wildcards = wildcardsEnabled)
 
     val onBatchCountsChange = remember {
         { value: Float ->
@@ -1402,27 +1409,35 @@ fun ModelRunScreen(
                 val ids = List(count) { nextQueueId++ }
                 val jobs = try {
                     withContext(Dispatchers.IO) {
-                        val regionsJson = regional?.let {
-                            buildRegionsJson(
-                                base.prompt,
-                                it.prompts,
-                                regionalStripMasks(it, effW, effH),
-                                List(it.count) { i -> it.weightOf(i) },
-                                effW,
-                                effH,
-                                canvasW,
-                                canvasH,
-                            )
-                        }
+                        val stripMasks = regional?.let { regionalStripMasks(it, effW, effH) }
                         val image = if (hasImage) File(context.filesDir, "tmp.txt").readText() else null
                         val mask = if (hasMask) File(context.filesDir, "mask.txt").readText() else null
                         val refsJson = if (refs.isNotEmpty()) JSONArray().apply { refs.forEach { put(it) } }.toString() else null
                         ids.map { id ->
+                            // Every job draws its own wildcards.
+                            val prompt = wc(base.prompt)
+                            val regionPrompts = regional?.prompts?.map { wc(it) }
+                            val regionsJson = if (regional != null && stripMasks != null && regionPrompts != null) {
+                                buildRegionsJson(
+                                    prompt,
+                                    regionPrompts,
+                                    stripMasks,
+                                    List(regional.count) { i -> regional.weightOf(i) },
+                                    effW,
+                                    effH,
+                                    canvasW,
+                                    canvasH,
+                                )
+                            } else {
+                                null
+                            }
                             val job = QueueJob(
                                 id = id,
                                 params = base.copy(
+                                    prompt = prompt,
+                                    negativePrompt = wc(base.negativePrompt),
                                     seed = fixedSeed ?: randomQueueSeed(),
-                                    regions = if (regionsJson != null) regional.toInfo() else null,
+                                    regions = if (regionsJson != null) regional?.toInfo()?.copy(prompts = regionPrompts.orEmpty()) else null,
                                 ),
                                 effectiveWidth = effW,
                                 effectiveHeight = effH,
@@ -1469,7 +1484,8 @@ fun ModelRunScreen(
         // When quality-denoise is on (default), UltraFix runs on neutral quality
         // tags instead of the prompt-page prompt; off uses the box prompt.
         val ultrafixPrompt =
-            if (ultrafixQualityDenoise) GenerationDefaults.ULTRAFIX_QUALITY_PROMPT else promptField.text
+            if (ultrafixQualityDenoise) GenerationDefaults.ULTRAFIX_QUALITY_PROMPT else wc(promptField.text)
+        val ultrafixNegative = wc(negativePromptField.text)
         isUltrafixPreparing = true
         generationParamsTmp = GenerationParameters(
             steps = totalSteps,
@@ -1478,7 +1494,7 @@ fun ModelRunScreen(
             // Record the prompt UltraFix actually ran with (quality tags when
             // the toggle is on), so history reflects what produced the result.
             prompt = ultrafixPrompt,
-            negativePrompt = negativePromptField.text,
+            negativePrompt = ultrafixNegative,
             generationTime = "",
             width = bmp.width,
             height = bmp.height,
@@ -1501,7 +1517,7 @@ fun ModelRunScreen(
                 pendingUltrafix = true
                 val intent = Intent(context, BackgroundGenerationService::class.java).apply {
                     putExtra("prompt", ultrafixPrompt)
-                    putExtra("negative_prompt", negativePromptField.text)
+                    putExtra("negative_prompt", ultrafixNegative)
                     putExtra("steps", totalSteps)
                     putExtra("cfg", cfg)
                     seed.toLongOrNull()?.let { putExtra("seed", it) }
@@ -1865,8 +1881,9 @@ fun ModelRunScreen(
             steps = steps.roundToInt(),
             cfg = cfg,
             seed = null,
-            prompt = promptField.text,
-            negativePrompt = negativePromptField.text,
+            // The chain makes one image: its wildcards are drawn once.
+            prompt = wc(promptField.text),
+            negativePrompt = wc(negativePromptField.text),
             generationTime = "",
             width = currentWidth,
             height = currentHeight,
@@ -1919,7 +1936,7 @@ fun ModelRunScreen(
                             val job = QueueJob(
                                 id = id,
                                 params = common.copy(
-                                    prompt = regionPrompt(common.prompt, pass.prompt),
+                                    prompt = regionPrompt(common.prompt, wc(pass.prompt)),
                                     seed = pass.seed,
                                     denoiseStrength = pass.denoise,
                                     mode = GenerationMode.INPAINT,
@@ -2025,18 +2042,34 @@ fun ModelRunScreen(
                         }
                         val imagePayload = image?.let { bitmapToBase64Png(toUpload(it)) }
                         val maskPayload = if (image != null) mask?.let { bitmapToBase64Png(toUpload(it)) } else null
-                        val regionsJson = regions?.let { r ->
-                            buildRegionsJson(base.prompt, r.map { it.prompt }, r.map { it.mask }, r.map { it.weight }, effW, effH, canvasW, canvasH)
-                        }
                         ids.map { id ->
+                            // Every job draws its own wildcards.
+                            val prompt = wc(base.prompt)
+                            val regionPrompts = regions?.map { wc(it.prompt) }
+                            val regionsJson = if (regions != null && regionPrompts != null) {
+                                buildRegionsJson(
+                                    prompt,
+                                    regionPrompts,
+                                    regions.map { it.mask },
+                                    regions.map { it.weight },
+                                    effW,
+                                    effH,
+                                    canvasW,
+                                    canvasH,
+                                )
+                            } else {
+                                null
+                            }
                             val job = QueueJob(
                                 id = id,
                                 params = base.copy(
+                                    prompt = prompt,
+                                    negativePrompt = wc(base.negativePrompt),
                                     seed = fixedSeed ?: randomQueueSeed(),
                                     regions = if (regionsJson != null) {
                                         RegionsInfo(
                                             RegionsInfo.LAYOUT_PAINTED,
-                                            prompts = regions.orEmpty().map { it.prompt },
+                                            prompts = regionPrompts.orEmpty(),
                                             weights = regions.orEmpty().map { it.weight },
                                         )
                                     } else {
@@ -2145,9 +2178,13 @@ fun ModelRunScreen(
             var failure: String? = null
             for (i in 0 until total) {
             canvasAiState = CanvasAiState.Running(0f, null, i + 1, total, results.toList())
+            // Each batch image draws its own wildcards.
+            val iterPrompt = wc(promptField.text)
+            val iterNegative = wc(negativePromptField.text)
+            generationParamsTmp = generationParamsTmp.copy(prompt = iterPrompt, negativePrompt = iterNegative)
             val intent = Intent(context, BackgroundGenerationService::class.java).apply {
-                putExtra("prompt", promptField.text)
-                putExtra("negative_prompt", negativePromptField.text)
+                putExtra("prompt", iterPrompt)
+                putExtra("negative_prompt", iterNegative)
                 putExtra("steps", steps.roundToInt())
                 putExtra("cfg", cfg)
                 seed.toLongOrNull()?.let { putExtra("seed", it) }
@@ -3066,25 +3103,17 @@ fun ModelRunScreen(
                                                 .writeText(json.toString())
                                         }
                                     }
-                                    // Regional prompting (fork): built once for the batch.
+                                    // Regional prompting (fork): the strip masks are made
+                                    // once; the regions file is rewritten per image since
+                                    // wildcards are drawn per image.
                                     val regionsFile = File(context.filesDir, "regions.json")
                                     val regional = if (regionalActive) regionalLayout else null
                                     val effW = effectiveWidth
                                     val effH = effectiveHeight
                                     val canvasW = currentWidth
                                     val canvasH = currentHeight
-                                    val mainPrompt = promptField.text
-                                    val hasRegions = regional != null && withContext(Dispatchers.IO) {
-                                        buildRegionsJson(
-                                            mainPrompt,
-                                            regional.prompts,
-                                            regionalStripMasks(regional, effW, effH),
-                                            List(regional.count) { regional.weightOf(it) },
-                                            effW,
-                                            effH,
-                                            canvasW,
-                                            canvasH,
-                                        )?.let { regionsFile.writeText(it) } != null
+                                    val stripMasks = regional?.let {
+                                        withContext(Dispatchers.Default) { regionalStripMasks(it, effW, effH) }
                                     }
                                     for (i in 0 until actualBatchCount) {
                                         currentBatchIndex = i + 1
@@ -3092,6 +3121,22 @@ fun ModelRunScreen(
                                             "ModelRunScreen",
                                             "preparing batch $i",
                                         )
+                                        val iterPrompt = wc(promptField.text)
+                                        val iterNegative = wc(negativePromptField.text)
+                                        val iterRegionPrompts = regional?.prompts?.map { wc(it) }
+                                        val hasRegions = regional != null && stripMasks != null &&
+                                            iterRegionPrompts != null && withContext(Dispatchers.IO) {
+                                                buildRegionsJson(
+                                                    iterPrompt,
+                                                    iterRegionPrompts,
+                                                    stripMasks,
+                                                    List(regional.count) { regional.weightOf(it) },
+                                                    effW,
+                                                    effH,
+                                                    canvasW,
+                                                    canvasH,
+                                                )?.let { regionsFile.writeText(it) } != null
+                                            }
 
                                         // Update generationParamsTmp to reflect current parameters
                                         // This allows parameters to be changed during batch execution
@@ -3099,8 +3144,8 @@ fun ModelRunScreen(
                                             steps = steps.roundToInt(),
                                             cfg = cfg,
                                             seed = 0,
-                                            prompt = promptField.text,
-                                            negativePrompt = negativePromptField.text,
+                                            prompt = iterPrompt,
+                                            negativePrompt = iterNegative,
                                             generationTime = "",
                                             width = currentWidth,
                                             height = currentHeight,
@@ -3108,17 +3153,21 @@ fun ModelRunScreen(
                                             denoiseStrength = denoiseStrength,
                                             useOpenCL = useOpenCL,
                                             scheduler = scheduler,
-                                            regions = if (hasRegions) regional.toInfo() else null,
+                                            regions = if (hasRegions) {
+                                                regional.toInfo().copy(prompts = iterRegionPrompts.orEmpty())
+                                            } else {
+                                                null
+                                            },
                                         )
 
                                         val batchIntent = Intent(
                                             context,
                                             BackgroundGenerationService::class.java,
                                         ).apply {
-                                            putExtra("prompt", promptField.text)
+                                            putExtra("prompt", iterPrompt)
                                             putExtra(
                                                 "negative_prompt",
-                                                negativePromptField.text,
+                                                iterNegative,
                                             )
                                             putExtra("steps", steps.roundToInt())
                                             putExtra("cfg", cfg)
