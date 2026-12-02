@@ -565,4 +565,6 @@ data class GenerationParameters(
     val useOpenCL: Boolean = false,
     val scheduler: String = "dpm",
     val mode: GenerationMode = GenerationMode.UNKNOWN,
+    /** Regional prompting (fork, beta): set only when the generation used it. */
+    val regions: io.github.xororz.localdream.data.RegionsInfo? = null,
 )

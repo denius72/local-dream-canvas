@@ -256,7 +256,11 @@ fun HistoryScreen(navController: NavController) {
                                 saveImage(
                                     context = context,
                                     bitmap = bitmapToSave,
-                                    parameters = item.params.toA1111(item.modelId, item.mode).format(),
+                                    parameters = item.params.toA1111(
+                                        item.modelId,
+                                        item.mode,
+                                        includeRegions = io.github.xororz.localdream.data.ModifierOptions.regionalPrompting(context),
+                                    ).format(),
                                     onSuccess = {
                                         Toast.makeText(
                                             context,

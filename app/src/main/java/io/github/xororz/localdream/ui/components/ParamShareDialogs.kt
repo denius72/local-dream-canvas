@@ -52,6 +52,7 @@ private fun fieldLabel(field: ParamShareField): String = when (field) {
     ParamShareField.SCHEDULER -> stringResource(R.string.scheduler)
     ParamShareField.DENOISE_STRENGTH -> stringResource(R.string.share_field_denoise)
     ParamShareField.MODE -> stringResource(R.string.share_field_mode)
+    ParamShareField.REGIONS -> stringResource(R.string.share_field_regions)
 }
 
 @Composable
@@ -206,8 +207,11 @@ fun ReproduceParametersDialog(
     onApply: (selected: Set<ParamShareField>) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val regionalOn = remember { io.github.xororz.localdream.data.ModifierOptions.regionalPrompting(context) }
     val available = remember(params) {
         buildList {
+            if (regionalOn && params.regions?.isStrips == true) add(ParamShareField.REGIONS)
             add(ParamShareField.PROMPT)
             add(ParamShareField.NEGATIVE_PROMPT)
             add(ParamShareField.STEPS)
@@ -257,6 +261,8 @@ fun ReproduceParametersDialog(
                             "%.2f".format(params.denoiseStrength)
 
                         ParamShareField.MODE -> null
+
+                        ParamShareField.REGIONS -> params.regions?.summary()
                     }
                     FieldRow(
                         field = field,
@@ -320,6 +326,7 @@ private fun previewOf(p: ImportedParams, field: ParamShareField): String? = when
     ParamShareField.SCHEDULER -> p.scheduler?.let { schedulerDisplayName(it) }
     ParamShareField.DENOISE_STRENGTH -> p.denoiseStrength?.let { "%.2f".format(it) }
     ParamShareField.MODE -> p.mode?.name?.lowercase()
+    ParamShareField.REGIONS -> p.regions?.summary()
 }
 
 // Context lines above the field list: different model, clamped or dropped
@@ -336,6 +343,13 @@ private fun importNotes(imported: ImportedParams, current: ImportedParams?): Lis
         notes += stringResource(R.string.params_import_adjusted, names)
     }
     imported.droppedScheduler?.let { notes += stringResource(R.string.params_import_dropped_scheduler, it) }
+    imported.regions?.let { regions ->
+        val regionalOn = io.github.xororz.localdream.data.ModifierOptions.regionalPrompting(LocalContext.current)
+        when {
+            !regionalOn -> notes += stringResource(R.string.params_import_regions_off)
+            !regions.isStrips -> notes += stringResource(R.string.params_import_regions_painted, regions.summary())
+        }
+    }
     if (imported.droppedSeed) notes += stringResource(R.string.params_import_dropped_seed)
     val importedSize = imported.width?.let { w -> imported.height?.let { h -> w to h } }
     val currentSize = current?.width?.let { w -> current.height?.let { h -> w to h } }
@@ -369,7 +383,11 @@ fun ImportParametersDialog(
     onApply: (selected: Set<ParamShareField>, clearClipboard: Boolean) -> Unit,
     onDismiss: (clearClipboard: Boolean) -> Unit,
 ) {
-    val available = remember(imported) { imported.availableFields().toList() }
+    val context = LocalContext.current
+    val available = remember(imported) {
+        val regionalOn = io.github.xororz.localdream.data.ModifierOptions.regionalPrompting(context)
+        imported.availableFields().filter { it != ParamShareField.REGIONS || regionalOn }
+    }
     val selected = remember(imported) {
         mutableStateOf<Set<ParamShareField>>(available.toSet())
     }
@@ -461,9 +479,11 @@ fun ShareParamsFlow(
 ) {
     val context = LocalContext.current
     val msgShareCopied = stringResource(R.string.share_copied)
+    val regionalOn = remember { io.github.xororz.localdream.data.ModifierOptions.regionalPrompting(context) }
 
     val available = remember(source) {
         val list = mutableListOf<ParamShareField>()
+        if (regionalOn && source.regions != null) list += ParamShareField.REGIONS
         list += ParamShareField.PROMPT
         list += ParamShareField.NEGATIVE_PROMPT
         list += ParamShareField.STEPS
@@ -498,6 +518,8 @@ fun ShareParamsFlow(
                     "%.2f".format(source.denoiseStrength)
 
                 ParamShareField.MODE -> source.mode.name.lowercase()
+
+                ParamShareField.REGIONS -> source.regions?.summary()
             }
         },
         useBase64Initial = useBase64Initial,

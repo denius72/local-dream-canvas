@@ -82,6 +82,8 @@ class QueueJob(
     val stitch: StitchSnapshot? = null,
     val chainInput: Boolean = false,
     val intermediate: Boolean = false,
+    /** Regional prompting: the "regions" array is in [regionsFile]. */
+    val hasRegions: Boolean = false,
 ) {
     var status by mutableStateOf(QueueJobStatus.PENDING)
     var error by mutableStateOf<String?>(null)
@@ -94,6 +96,7 @@ class QueueJob(
     val imageFile: File get() = File(dir, "image.txt")
     val maskFile: File get() = File(dir, "mask.txt")
     val refsFile: File get() = File(dir, "references.json")
+    val regionsFile: File get() = File(dir, "regions.json")
 
     fun toIntent(context: Context): Intent = Intent(context, BackgroundGenerationService::class.java).apply {
         putExtra("prompt", params.prompt)
@@ -124,6 +127,7 @@ class QueueJob(
             putExtra("has_reference_images", true)
             putExtra("refs_path", refsFile.absolutePath)
         }
+        if (hasRegions) putExtra("regions_path", regionsFile.absolutePath)
     }
 }
 
@@ -253,6 +257,7 @@ private fun QueueRow(
                 append(" · ")
                 append(modeLabel(job.params.mode))
                 if (job.isCanvas) append(" · canvas")
+                if (job.hasRegions) append(" · regional")
                 job.params.seed?.let { append(" · seed $it") }
                 job.error?.let { append(" · $it") }
             }

@@ -99,6 +99,10 @@ class PipelineDit : public Pipeline {
 
   GenerationResult generate(GenerationRequest &req,
                             const ProgressCallback &progress_callback) override {
+    // The DiT engine runs its own sampler; regional prompting is only in the
+    // shared UNet loop (Pipeline::generate).
+    if (!req.regions.empty())
+      throw std::invalid_argument("regional prompting is not available on this model");
     if (!ctx_ || !api_) throw std::runtime_error("DiT engine not initialized");
     if (req.prompt.empty()) throw std::invalid_argument("Prompt empty");
     if (safety_interpreter_ && !safety_session_)

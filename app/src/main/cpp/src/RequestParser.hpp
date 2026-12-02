@@ -271,6 +271,42 @@ inline GenerationRequest parseGenerationRequest(const nlohmann::json &json,
     }
   }
 
+  // --- Regional prompting (fork, beta) ------------------------------------
+  // "regions": [{"prompt": "...", "mask": "<base64 PNG>"}]. Masks come at the
+  // request canvas size (already padded like the inpaint mask) and are kept
+  // at latent resolution; white = the region.
+  if (json.contains("regions")) {
+    if (req.ultrafix)
+      throw std::invalid_argument("ultrafix does not support 'regions'");
+    const auto &arr = json["regions"];
+    if (!arr.is_array())
+      throw std::invalid_argument("'regions' must be an array");
+    if (arr.size() > 8) throw std::invalid_argument("too many regions (max 8)");
+    for (const auto &r : arr) {
+      if (!r.is_object() || !r.contains("mask"))
+        throw std::invalid_argument("region needs 'prompt' and 'mask'");
+      GenerationRequest::RegionPrompt region;
+      region.prompt = r.value("prompt", "");
+      if (region.prompt.empty()) continue;
+      try {
+        const std::string dec = base64_decode(r["mask"].get<std::string>());
+        const std::vector<uint8_t> buf(dec.begin(), dec.end());
+        std::vector<uint8_t> rgb;
+        decode_image(buf, rgb, sample_w, sample_h);
+        if (rgb.size() != (size_t)3 * sample_w * sample_h)
+          throw std::runtime_error("region mask decode failed");
+        region.mask.resize((size_t)sample_w * sample_h);
+        for (size_t i = 0; i < region.mask.size(); ++i)
+          region.mask[i] =
+              (rgb[3 * i] + rgb[3 * i + 1] + rgb[3 * i + 2]) / (3.0f * 255.0f);
+      } catch (const std::exception &e) {
+        throw std::invalid_argument("Err proc region mask: " +
+                                    std::string(e.what()));
+      }
+      req.regions.push_back(std::move(region));
+    }
+  }
+
   // --- Aspect padding mask ------------------------------------------------
   // Install or intersect with the centered paint rectangle (computed
   // above). If a user mask was supplied we zero out everything outside

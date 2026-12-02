@@ -141,6 +141,7 @@ object ProjectStore {
                 put("regions", regionsJson)
                 put("regions_enabled", doc.regionsEnabled)
                 put("region_background_pass", doc.regionBackgroundPass)
+                put("region_mode", doc.regionMode.name)
             }
             zip.putNextEntry(ZipEntry("manifest.json"))
             zip.write(manifest.toString(2).toByteArray())
@@ -205,6 +206,7 @@ object ProjectStore {
         }
         doc.regionsEnabled = manifest.optBoolean("regions_enabled", false)
         doc.regionBackgroundPass = manifest.optBoolean("region_background_pass", true)
+        doc.regionMode = runCatching { RegionMode.valueOf(manifest.optString("region_mode")) }.getOrDefault(RegionMode.BATCH_INPAINT)
         val params = manifest.optJSONObject("params")?.let { CanvasGenParams.fromJson(it) }
         LoadedProject(info.name, doc, params)
     }

@@ -16,6 +16,8 @@ enum class ParamShareField {
     SCHEDULER,
     DENOISE_STRENGTH,
     MODE,
+    // Fork: regional prompting layout (only while the Modifiers switch is on).
+    REGIONS,
 }
 
 data class ImportedParams(
@@ -33,6 +35,7 @@ data class ImportedParams(
     val width: Int? = null,
     val height: Int? = null,
     val inpaintBlendFix: Boolean? = null,
+    val regions: io.github.xororz.localdream.data.RegionsInfo? = null,
     // Fields whose value was out of range and got clamped on import.
     val adjusted: Set<ParamShareField> = emptySet(),
     // Values that could not be used at all and were dropped.
@@ -51,6 +54,9 @@ data class ImportedParams(
         if (seed != null) set += ParamShareField.SEED
         if (scheduler != null) set += ParamShareField.SCHEDULER
         if (denoiseStrength != null) set += ParamShareField.DENOISE_STRENGTH
+        // Only strips apply on the prompt page; painted regions' shapes live
+        // in the canvas project (shown as a note instead).
+        if (regions?.isStrips == true) set += ParamShareField.REGIONS
         return set
     }
 }
@@ -80,7 +86,10 @@ object ParamShare {
         "cfg (number ${ModelConfig.CFG_RANGE.start.roundToInt()}-${ModelConfig.CFG_RANGE.endInclusive.roundToInt()}), " +
         "seed (integer >= 0; remove the key for a random seed), scheduler (one of " +
         ModelConfig.VALID_SCHEDULERS.joinToString(", ") + "), denoise_strength (0-1, img2img/inpaint only: " +
-        "how much of the input image is redrawn). Context only, not applied: model_id, model_name, " +
+        "how much of the input image is redrawn), regions (regional prompting, only with that setting on: " +
+        "layout \"columns\" or \"rows\" with one ratio and one prompt per region, 2-4 regions; each region " +
+        "runs on the main prompt plus its own; \"painted\" regions come from the canvas and are not applied). " +
+        "Context only, not applied: model_id, model_name, " +
         "width, height, mode, inpaint_blend_fix. Unknown keys are ignored and out-of-range values " +
         "are clamped."
 
@@ -118,6 +127,7 @@ object ParamShare {
             json.put("height", params.height)
         }
         inpaintBlendFix?.let { json.put("inpaint_blend_fix", it) }
+        if (ParamShareField.REGIONS in fields) params.regions?.let { json.put("regions", it.toJson()) }
         return if (pretty) json.toString(2) else json.toString()
     }
 
@@ -227,6 +237,7 @@ object ParamShare {
                 width = if (has("width")) json.optInt("width").takeIf { it > 0 } else null,
                 height = if (has("height")) json.optInt("height").takeIf { it > 0 } else null,
                 inpaintBlendFix = if (has("inpaint_blend_fix")) json.optBoolean("inpaint_blend_fix") else null,
+                regions = io.github.xororz.localdream.data.RegionsInfo.fromJson(json.optJSONObject("regions")),
                 adjusted = adjusted,
                 droppedScheduler = rawScheduler?.takeIf { scheduler == null && it.isNotEmpty() },
                 droppedSeed = has("seed") && seed == null,

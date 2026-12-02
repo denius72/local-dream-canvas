@@ -172,6 +172,13 @@ class BackgroundGenerationService : Service() {
             ?: File(applicationContext.filesDir, "mask.txt")
         val refsFileForJob = intent.getStringExtra("refs_path")?.let { File(it) }
             ?: File(applicationContext.filesDir, "dit_references.json")
+        // Regional prompting (fork, beta): the "regions" array, prepared by the
+        // screen (prompts + masks) in a file of its own.
+        val regions = intent.getStringExtra("regions_path")?.let { path ->
+            runCatching { JSONArray(File(path).readText()) }
+                .onFailure { Log.e("GenerationService", "Failed to read regions", it) }
+                .getOrNull()
+        }
         // A queued job keeps the inpaint-fix setting it was queued with.
         val inpaintBlendFix = if (intent.hasExtra("inpaint_blend_fix")) {
             intent.getBooleanExtra("inpaint_blend_fix", true)
@@ -268,6 +275,7 @@ class BackgroundGenerationService : Service() {
                 ultrafixTileSize,
                 backendHost,
                 inpaintBlendFix,
+                regions,
             )
         }
 
@@ -296,6 +304,7 @@ class BackgroundGenerationService : Service() {
         ultrafixTileSize: Int,
         backendHost: String,
         inpaintBlendFix: Boolean,
+        regions: JSONArray?,
     ) = withContext(Dispatchers.IO) {
         // Set once the complete event is fully handled; a socket teardown
         // racing the service shutdown after that point is not an error.
@@ -335,6 +344,7 @@ class BackgroundGenerationService : Service() {
                     put("output_format", "jpeg")
                 } else {
                     put("aspect_ratio", aspectRatio)
+                    regions?.let { put("regions", it) }
                 }
                 seed?.let { put("seed", it) }
                 image?.let { put("image", it) }

@@ -117,6 +117,30 @@ class ParamShareTest {
     }
 
     @Test
+    fun regionsRoundTripAndPaintedAreNotApplicable() {
+        val strips = io.github.xororz.localdream.data.RegionsInfo("columns", listOf(0.25f, 0.75f), listOf("a cat", "a dog"))
+        val json = ParamShare.buildJson(params.copy(regions = strips), "m", allFields, pretty = true)
+        val imported = ParamShare.tryDecode(json)!!
+        assertEquals("columns", imported.regions!!.layout)
+        assertEquals(listOf("a cat", "a dog"), imported.regions!!.prompts)
+        assertEquals(0.25f, imported.regions!!.ratios[0], 1e-3f)
+        assertTrue(ParamShareField.REGIONS in imported.availableFields())
+
+        val painted = io.github.xororz.localdream.data.RegionsInfo("painted", prompts = listOf("sky"))
+        val importedPainted = ParamShare.tryDecode(ParamShare.buildJson(params.copy(regions = painted), "m", allFields))!!
+        assertEquals("painted", importedPainted.regions!!.layout)
+        assertFalse(ParamShareField.REGIONS in importedPainted.availableFields())
+    }
+
+    @Test
+    fun invalidRegionsAreIgnored() {
+        val json = JSONObject(build()).apply {
+            put("regions", JSONObject().put("layout", "diagonal").put("prompts", org.json.JSONArray(listOf("x"))))
+        }.toString()
+        assertNull(ParamShare.tryDecode(json)!!.regions)
+    }
+
+    @Test
     fun ignoresJsonWithoutIdentityKey() {
         assertNull(ParamShare.tryDecode("""{"prompt":"cat","steps":20}"""))
         assertNull(ParamShare.tryDecode("just some text"))

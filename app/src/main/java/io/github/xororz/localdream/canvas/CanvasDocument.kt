@@ -95,6 +95,9 @@ class CanvasDocument(val width: Int, val height: Int) {
     /** Regions run: first a pass over the whole image with the main prompt. */
     var regionBackgroundPass by mutableStateOf(true)
 
+    /** Batch inpaint or regional prompting, when both are available. */
+    var regionMode by mutableStateOf(RegionMode.BATCH_INPAINT)
+
     private var nextRegionId = 1L
 
     /** Adds a region with the first unused colour; null when all are in use. */
@@ -544,6 +547,7 @@ class CanvasDocument(val width: Int, val height: Int) {
         }
         out.regionsEnabled = regionsEnabled
         out.regionBackgroundPass = regionBackgroundPass
+        out.regionMode = regionMode
         return out
     }
 }

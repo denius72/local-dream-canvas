@@ -4,6 +4,7 @@ import androidx.compose.ui.platform.LocalResources
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -259,6 +260,18 @@ fun LocalDreamModifiersSection() {
                 generationQueue = it
                 ModifierOptions.setGenerationQueue(context, it)
             }
+            Divider()
+
+            var regionalPrompting by remember { mutableStateOf(ModifierOptions.regionalPrompting(context)) }
+            OptionSwitch(
+                title = stringResource(R.string.modifier_regional),
+                description = stringResource(R.string.modifier_regional_hint),
+                checked = regionalPrompting,
+                badge = stringResource(R.string.modifier_beta),
+            ) {
+                regionalPrompting = it
+                ModifierOptions.setRegionalPrompting(context, it)
+            }
         }
     }
 }
@@ -267,7 +280,13 @@ fun LocalDreamModifiersSection() {
 private fun Divider() = HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
 
 @Composable
-private fun OptionSwitch(title: String, description: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+private fun OptionSwitch(
+    title: String,
+    description: String,
+    checked: Boolean,
+    badge: String? = null,
+    onCheckedChange: (Boolean) -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -276,7 +295,19 @@ private fun OptionSwitch(title: String, description: String, checked: Boolean, o
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f, fill = false))
+                badge?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier
+                            .background(MaterialTheme.colorScheme.tertiaryContainer, androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
+                }
+            }
             Text(
                 description,
                 style = MaterialTheme.typography.bodySmall,

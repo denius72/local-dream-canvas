@@ -77,6 +77,7 @@ import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -146,6 +147,7 @@ import io.github.xororz.localdream.data.HistoryManager
 import io.github.xororz.localdream.data.ModelRepository
 import io.github.xororz.localdream.data.ModelStorage
 import io.github.xororz.localdream.data.ModifierOptions
+import io.github.xororz.localdream.data.RegionsInfo
 import io.github.xororz.localdream.data.PatchScanner
 import io.github.xororz.localdream.data.RemoteRepository
 import io.github.xororz.localdream.data.Resolution
@@ -404,6 +406,17 @@ fun ModelRunScreen(
     // Queued in tap order even though the file copies run off the main thread.
     val enqueueMutex = remember { Mutex() }
     val queueActive = queueRunner?.isActive == true
+
+    // Regional prompting (fork, beta; Settings → Local Dream Modifiers).
+    // Needs a backend that announces "regions" on /health (this fork's), and
+    // is not available on DiT models (their engine has its own sampler).
+    val regionalSetting = remember { ModifierOptions.regionalPrompting(context) }
+    var regionalLayout by remember(modelId) { mutableStateOf(RegionalStore.load(context, modelId)) }
+    var showRegionalDialog by remember { mutableStateOf(false) }
+    var backendFeatures by remember { mutableStateOf<Set<String>?>(null) }
+    val regionalOffered = regionalSetting && model?.isDit != true
+    val regionalAvailable = regionalOffered && backendFeatures?.contains("regions") == true
+    val regionalActive = regionalAvailable && regionalLayout.enabled && regionalLayout.hasPrompts()
     remember { runCatching { QueueFiles.clearAll(context) } }
     var progress by remember { mutableFloatStateOf(0f) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -1080,6 +1093,7 @@ fun ModelRunScreen(
             useOpenCL = generationParamsTmp.useOpenCL,
             scheduler = generationParamsTmp.scheduler,
             mode = currentGenerationMode,
+            regions = generationParamsTmp.regions,
         )
 
         // Save to disk and update history list. The saved item's id is
@@ -1369,6 +1383,10 @@ fun ModelRunScreen(
         }
     }
 
+    LaunchedEffect(backendReady, regionalSetting) {
+        if (regionalSetting && backendReady) backendFeatures = fetchBackendFeatures(backendHost)
+    }
+
     // Snapshot of the prompt page as one job per batch image. The image, mask
     // and references are copied into each job's folder right away, so the
     // user can keep editing (or pick another image) while jobs wait.
@@ -1413,21 +1431,30 @@ fun ModelRunScreen(
         )
         val effW = effectiveWidth
         val effH = effectiveHeight
+        val canvasW = currentWidth
+        val canvasH = currentHeight
         val ratio = aspectRatio
         val host = backendHost
         val fix = ModifierOptions.inpaintBlendFix(context)
+        val regional = if (regionalActive) regionalLayout else null
         coroutineScope.launch {
             enqueueMutex.withLock {
                 val ids = List(count) { nextQueueId++ }
                 val jobs = try {
                     withContext(Dispatchers.IO) {
+                        val regionsJson = regional?.let {
+                            buildRegionsJson(base.prompt, it.prompts, regionalStripMasks(it, effW, effH), effW, effH, canvasW, canvasH)
+                        }
                         val image = if (hasImage) File(context.filesDir, "tmp.txt").readText() else null
                         val mask = if (hasMask) File(context.filesDir, "mask.txt").readText() else null
                         val refsJson = if (refs.isNotEmpty()) JSONArray().apply { refs.forEach { put(it) } }.toString() else null
                         ids.map { id ->
                             val job = QueueJob(
                                 id = id,
-                                params = base.copy(seed = fixedSeed ?: randomQueueSeed()),
+                                params = base.copy(
+                                    seed = fixedSeed ?: randomQueueSeed(),
+                                    regions = if (regionsJson != null) regional?.toInfo() else null,
+                                ),
                                 effectiveWidth = effW,
                                 effectiveHeight = effH,
                                 aspectRatio = ratio,
@@ -1438,7 +1465,9 @@ fun ModelRunScreen(
                                 hasMask = mask != null,
                                 hasRefs = refsJson != null,
                                 stitch = stitch,
+                                hasRegions = regionsJson != null,
                             )
+                            regionsJson?.let { job.regionsFile.writeText(it) }
                             image?.let { job.imageFile.writeText(it) }
                             mask?.let { job.maskFile.writeText(it) }
                             refsJson?.let { job.refsFile.writeText(it) }
@@ -1775,7 +1804,7 @@ fun ModelRunScreen(
                             bitmap = mutableOriginal,
                             onSuccess = onSuccess,
                             onError = onError,
-                            parameters = generationParams?.toA1111(model?.name)?.format(),
+                            parameters = generationParams?.toA1111(model?.name, includeRegions = regionalSetting)?.format(),
                         )
                     } catch (e: Exception) {
                         withContext(Dispatchers.Main) {
@@ -1789,7 +1818,7 @@ fun ModelRunScreen(
                     bitmap = bitmap,
                     onSuccess = onSuccess,
                     onError = onError,
-                    parameters = generationParams?.toA1111(model?.name)?.format(),
+                    parameters = generationParams?.toA1111(model?.name, includeRegions = regionalSetting)?.format(),
                 )
             }
         }
@@ -1847,15 +1876,7 @@ fun ModelRunScreen(
     // canvas size (null = txt2img); [mask] is white where to regenerate.
     // A region pass runs on the main prompt plus the region's own ("main,
     // region"), so style and subject words from the main prompt carry over.
-    fun regionPrompt(main: String, region: String): String {
-        val m = main.trim().trimEnd(',').trim()
-        val r = region.trim().trimStart(',').trim()
-        return when {
-            m.isEmpty() -> r
-            r.isEmpty() -> m
-            else -> "$m, $r"
-        }
-    }
+    fun regionPrompt(main: String, region: String): String = combineRegionPrompt(main, region)
 
     // Regions run from the canvas: an optional background pass with the main
     // prompt, then one inpaint per region, each on the previous result. Runs
@@ -1980,7 +2001,12 @@ fun ModelRunScreen(
 
     // Queue mode: the canvas batch becomes a group of queued jobs; it may wait
     // behind prompt-page jobs (the overlay shows "preparing" meanwhile).
-    fun enqueueCanvasGeneration(image: Bitmap?, mask: Bitmap?): Boolean {
+    // [regions]: canvas regional prompting, (prompt, doc-size mask) per region.
+    fun enqueueCanvasGeneration(
+        image: Bitmap?,
+        mask: Bitmap?,
+        regions: List<Pair<String, Bitmap>>? = null,
+    ): Boolean {
         if (isUpscaling || isUltrafixPreparing || (isRunning && !queueActive)) return false
         val mode = when {
             image == null -> GenerationMode.TXT2IMG
@@ -2030,10 +2056,20 @@ fun ModelRunScreen(
                         }
                         val imagePayload = image?.let { bitmapToBase64Png(toUpload(it)) }
                         val maskPayload = if (image != null) mask?.let { bitmapToBase64Png(toUpload(it)) } else null
+                        val regionsJson = regions?.let { r ->
+                            buildRegionsJson(base.prompt, r.map { it.first }, r.map { it.second }, effW, effH, canvasW, canvasH)
+                        }
                         ids.map { id ->
                             val job = QueueJob(
                                 id = id,
-                                params = base.copy(seed = fixedSeed ?: randomQueueSeed()),
+                                params = base.copy(
+                                    seed = fixedSeed ?: randomQueueSeed(),
+                                    regions = if (regionsJson != null) {
+                                        RegionsInfo(RegionsInfo.LAYOUT_PAINTED, prompts = regions.orEmpty().map { it.first })
+                                    } else {
+                                        null
+                                    },
+                                ),
                                 effectiveWidth = effW,
                                 effectiveHeight = effH,
                                 aspectRatio = ratio,
@@ -2044,7 +2080,9 @@ fun ModelRunScreen(
                                 hasMask = maskPayload != null,
                                 hasRefs = false,
                                 canvasGroup = group,
+                                hasRegions = regionsJson != null,
                             )
+                            regionsJson?.let { job.regionsFile.writeText(it) }
                             imagePayload?.let { job.imageFile.writeText(it) }
                             maskPayload?.let { job.maskFile.writeText(it) }
                             job
@@ -2432,6 +2470,18 @@ fun ModelRunScreen(
     // the previous destination.
     if (isRunning) {
         BackHandler { showInterruptDialog = true }
+    }
+
+    if (showRegionalDialog) {
+        RegionalPromptDialog(
+            layout = regionalLayout,
+            aspect = effectiveWidth.toFloat() / effectiveHeight.coerceAtLeast(1),
+            onChange = {
+                regionalLayout = it
+                RegionalStore.save(context, modelId, it)
+            },
+            onDismiss = { showRegionalDialog = false },
+        )
     }
 
     if (showInterruptDialog) {
@@ -2926,6 +2976,7 @@ fun ModelRunScreen(
                                             useOpenCL = useOpenCL,
                                             scheduler = scheduler,
                                             mode = currentMode,
+                                            regions = if (regionalActive) regionalLayout.toInfo() else null,
                                         )
                                         shareSourceModelId = modelId
                                         shareSourceInpaintFix = ModifierOptions.inpaintBlendFix(context)
@@ -2963,6 +3014,27 @@ fun ModelRunScreen(
                                 )
                             },
                         )
+
+                        if (regionalOffered) {
+                                OutlinedButton(
+                                    onClick = { showRegionalDialog = true },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        when {
+                                            backendFeatures != null && !regionalAvailable ->
+                                                stringResource(R.string.regional_button_unsupported)
+
+                                            regionalLayout.enabled -> stringResource(
+                                                if (regionalLayout.columns) R.string.regional_button_on_columns else R.string.regional_button_on_rows,
+                                                regionalLayout.count,
+                                            )
+
+                                            else -> stringResource(R.string.regional_button_off)
+                                        },
+                                    )
+                                }
+                        }
 
                         Button(
                             onClick = onClick@{
@@ -3021,6 +3093,25 @@ fun ModelRunScreen(
                                                 .writeText(json.toString())
                                         }
                                     }
+                                    // Regional prompting (fork): built once for the batch.
+                                    val regionsFile = File(context.filesDir, "regions.json")
+                                    val regional = if (regionalActive) regionalLayout else null
+                                    val effW = effectiveWidth
+                                    val effH = effectiveHeight
+                                    val canvasW = currentWidth
+                                    val canvasH = currentHeight
+                                    val mainPrompt = promptField.text
+                                    val hasRegions = regional != null && withContext(Dispatchers.IO) {
+                                        buildRegionsJson(
+                                            mainPrompt,
+                                            regional.prompts,
+                                            regionalStripMasks(regional, effW, effH),
+                                            effW,
+                                            effH,
+                                            canvasW,
+                                            canvasH,
+                                        )?.let { regionsFile.writeText(it) } != null
+                                    }
                                     for (i in 0 until actualBatchCount) {
                                         currentBatchIndex = i + 1
                                         Log.d(
@@ -3043,6 +3134,7 @@ fun ModelRunScreen(
                                             denoiseStrength = denoiseStrength,
                                             useOpenCL = useOpenCL,
                                             scheduler = scheduler,
+                                            regions = if (hasRegions) regional?.toInfo() else null,
                                         )
 
                                         val batchIntent = Intent(
@@ -3077,6 +3169,9 @@ fun ModelRunScreen(
                                             putExtra("backend_host", backendHost)
                                             if (editReferencePayloads.isNotEmpty()) {
                                                 putExtra("has_reference_images", true)
+                                            }
+                                            if (hasRegions) {
+                                                putExtra("regions_path", regionsFile.absolutePath)
                                             }
                                             if (selectedImageUri != null && base64EncodeDone) {
                                                 putExtra("has_image", true)
@@ -3925,6 +4020,8 @@ fun ModelRunScreen(
                 aiState = { canvasAiState },
                 generate = { image, mask -> startCanvasGeneration(image, mask) },
                 generateRegions = { base, passes, background -> enqueueRegionChain(base, passes, background) },
+                regionalAvailable = regionalAvailable,
+                generateRegional = { image, regions -> enqueueCanvasGeneration(image, null, regions) },
                 lastJobMs = { lastQueueJobMs },
                 cancel = {
                     val group = activeCanvasGroup
@@ -4591,7 +4688,7 @@ fun ModelRunScreen(
                                     context = context,
                                     bitmap = bitmapToSave,
                                     parameters = itemToSave?.let {
-                                        it.params.toA1111(model?.name ?: it.modelId, it.mode).format()
+                                        it.params.toA1111(model?.name ?: it.modelId, it.mode, includeRegions = regionalSetting).format()
                                     },
                                     onSuccess = {
                                         Toast.makeText(
@@ -4698,6 +4795,12 @@ fun ModelRunScreen(
                 }
                 if (ParamShareField.SCHEDULER in selectedFields) {
                     scheduler = params.scheduler
+                }
+                if (ParamShareField.REGIONS in selectedFields && regionalSetting) {
+                    params.regions?.let { RegionalLayout.fromInfo(it) }?.let {
+                        regionalLayout = it
+                        RegionalStore.save(context, modelId, it)
+                    }
                 }
                 if (ParamShareField.DENOISE_STRENGTH in selectedFields) {
                     if (isUltrafixParams) {
@@ -4966,6 +5069,7 @@ fun ModelRunScreen(
                 width = effectiveWidth,
                 height = effectiveHeight,
                 inpaintBlendFix = ModifierOptions.inpaintBlendFix(context),
+                regions = if (regionalLayout.enabled) regionalLayout.toInfo() else null,
             ),
             clearClipboardInitial = shareClearClipboardOnImport,
             onClearClipboardChanged = { value ->
@@ -4994,6 +5098,12 @@ fun ModelRunScreen(
                 }
                 if (ParamShareField.DENOISE_STRENGTH in selectedFields) {
                     imported.denoiseStrength?.let { denoiseStrength = it }
+                }
+                if (ParamShareField.REGIONS in selectedFields && regionalSetting) {
+                    imported.regions?.let { RegionalLayout.fromInfo(it) }?.let {
+                        regionalLayout = it
+                        RegionalStore.save(context, modelId, it)
+                    }
                 }
                 saveAllFields()
                 if (clearClipboard) {

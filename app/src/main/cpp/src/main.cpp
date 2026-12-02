@@ -918,6 +918,11 @@ int main(int argc, char **argv) {
   });
   svr.Get("/health", [](const httplib::Request &, httplib::Response &res) {
     res.status = 200;
+    // Fork: features this backend understands, so a client talking to a
+    // remote host can tell whether request fields like "regions" will be
+    // honoured. Upstream clients only look at the status code.
+    res.set_content(R"({"features":["inpaint_blend_fix","regions"]})",
+                    "application/json");
   });
 
   if (pipeline) registerGenerateEndpoint(svr, pipeline.get());

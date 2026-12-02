@@ -59,6 +59,7 @@ data class HistoryItem(
                     useOpenCL = e.useOpenCL,
                     scheduler = e.scheduler,
                     mode = mode,
+                    regions = RegionsInfo.parse(e.regions),
                 ),
             )
         }
@@ -107,7 +108,7 @@ class HistoryManager(private val context: Context) {
                         bitmap,
                         Bitmap.CompressFormat.PNG,
                         100,
-                        params.toA1111(modelId, mode).format(),
+                        params.toA1111(modelId, mode, includeRegions = true).format(),
                         out,
                     )
                 }
@@ -139,6 +140,7 @@ class HistoryManager(private val context: Context) {
                 scheduler = params.scheduler,
                 runOnCpu = params.runOnCpu,
                 useOpenCL = params.useOpenCL,
+                regions = params.regions?.toJson()?.toString(),
             )
             val id = dao.insert(entity)
             HistoryItem.fromEntity(filesDir, entity.copy(id = id))

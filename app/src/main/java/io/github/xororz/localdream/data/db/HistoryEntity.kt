@@ -40,4 +40,7 @@ data class HistoryEntity(
 
     @ColumnInfo(defaultValue = "0")
     val favorite: Boolean = false,
+    // Fork (v4): regional prompting layout + prompts as JSON (RegionsInfo),
+    // null for every other generation.
+    val regions: String? = null,
 )

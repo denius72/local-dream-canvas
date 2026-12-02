@@ -71,6 +71,8 @@ MediBang Paint.
   (batch inpaint). Each region uses the main prompt plus its own; only the
   final image goes to the history. One region can be redone on the current
   canvas, with the same or a new seed. Regions are saved with the project.
+  With Regional prompting on (below), the same regions can instead drive a
+  single generation.
 
 ## Differences from vanilla Local Dream (besides the canvas)
 
@@ -90,6 +92,15 @@ Dream Modifiers**, so the original behavior is one switch away.
   copied, random seed fixed), so you can change the prompt and queue again
   right away. Reorder or cancel from the list under the button. The queue lasts
   while the model screen is open. On by default.
+- **Regional prompting (beta, off by default)**: a different prompt per area
+  in one generation. On the prompt page the image is split into 2-4 columns or
+  rows (drag to resize); in the canvas it uses the painted regions. Each area
+  uses the main prompt plus its own, and every region adds one model pass per
+  step, so it is that much slower. Works on SD1.5, SDXL and Anima, not on DiT
+  models. Needs this fork's backend (a remote host running upstream is
+  detected and the option is disabled). While the switch is on, the region
+  prompts are also kept in the history, in the PNG metadata (a `Regions` key)
+  and in shared parameters, and strips can be re-applied from there.
 - **Shared parameters as readable JSON**: with Base64 off, the shared
   parameters are indented JSON with a short description of the format, so a
   chat assistant can edit the prompt and hand it back. Import finds the JSON

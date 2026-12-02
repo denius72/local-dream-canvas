@@ -298,4 +298,28 @@
     <string name="canvas_regions_none">Nenhuma região tem pintura e prompt ao mesmo tempo</string>
     <string name="canvas_regions_slow_note">Esta geração faz %1$d imagens seguidas, cerca de %2$d min neste modelo. Dá para continuar mexendo enquanto isso.</string>
 
+    <!-- Regional prompting (beta) -->
+    <string name="modifier_regional">Prompt regional</string>
+    <string name="modifier_beta">BETA</string>
+    <string name="modifier_regional_hint">Um prompt diferente para cada área da imagem, numa geração só (tela de prompt: faixas; canvas: regiões pintadas). Muda o loop de geração do backend; cada região deixa a geração mais lenta. Não disponível em modelos DiT.</string>
+    <string name="regional_title">Prompt regional (beta)</string>
+    <string name="regional_enable">Usar prompt regional</string>
+    <string name="regional_hint">Cada faixa usa o prompt principal mais o dela; o prompt negativo é o mesmo para todas. A geração roda o modelo %1$d vezes por step, então fica proporcionalmente mais lenta.</string>
+    <string name="regional_count">Regiões</string>
+    <string name="regional_columns">Colunas</string>
+    <string name="regional_rows">Linhas</string>
+    <string name="regional_drag_hint">Arraste na prévia para mover as divisórias.</string>
+    <string name="regional_prompt_n">Prompt da região %1$d</string>
+    <string name="regional_done">Pronto</string>
+    <string name="regional_button_off">Prompt regional (beta): desligado</string>
+    <string name="regional_button_on_columns">Prompt regional (beta): %1$d colunas</string>
+    <string name="regional_button_on_rows">Prompt regional (beta): %1$d linhas</string>
+    <string name="regional_button_unsupported">Prompt regional: este backend não suporta</string>
+    <string name="canvas_region_mode_batch">Inpaint em lote</string>
+    <string name="canvas_region_mode_regional">Prompt regional (beta)</string>
+    <string name="canvas_regions_regional_hint">Prompt regional: uma geração só, em que cada região pintada usa o prompt principal mais o dela. Áreas sem pintura usam o prompt principal. Cada região deixa a geração mais lenta.</string>
+    <string name="share_field_regions">Prompt regional</string>
+    <string name="params_import_regions_off">Tem prompt regional; ligue o Prompt regional (Configurações → Modificadores do Local Dream) para usar.</string>
+    <string name="params_import_regions_painted">Regiões pintadas (do canvas), não aplicadas aqui: %1$s</string>
+    <string name="params_regions_line">Prompt regional (%1$s): %2$s</string>
 </resources>

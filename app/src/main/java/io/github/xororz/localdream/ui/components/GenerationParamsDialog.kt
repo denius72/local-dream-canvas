@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -42,6 +43,7 @@ fun GenerationParamsDialog(
     onReproduce: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -130,6 +132,15 @@ fun GenerationParamsDialog(
                         stringResource(R.string.basic_time, params.generationTime ?: "unknown"),
                         style = MaterialTheme.typography.bodyMedium,
                     )
+                    val regionalOn = remember {
+                        io.github.xororz.localdream.data.ModifierOptions.regionalPrompting(context)
+                    }
+                    params.regions?.takeIf { regionalOn }?.let { regions ->
+                        Text(
+                            stringResource(R.string.params_regions_line, regions.layout, regions.summary()),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
                 }
 
                 Column {

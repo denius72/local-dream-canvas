@@ -299,4 +299,28 @@
     <string name="canvas_regions_none">No region has both paint and a prompt</string>
     <string name="canvas_regions_slow_note">This run makes %1$d images in a row, about %2$d min on this model. You can keep working meanwhile.</string>
 
+    <!-- Regional prompting (beta) -->
+    <string name="modifier_regional">Regional prompting</string>
+    <string name="modifier_beta">BETA</string>
+    <string name="modifier_regional_hint">A different prompt for each area of the image, in one generation (prompt page: strips; canvas: painted regions). Changes the backend\'s generation loop; each region makes generation slower. Not available on DiT models.</string>
+    <string name="regional_title">Regional prompt (beta)</string>
+    <string name="regional_enable">Use regional prompt</string>
+    <string name="regional_hint">Each strip uses the main prompt plus its own; the negative prompt is shared. Generation runs the model %1$d times per step, so it is that much slower.</string>
+    <string name="regional_count">Regions</string>
+    <string name="regional_columns">Columns</string>
+    <string name="regional_rows">Rows</string>
+    <string name="regional_drag_hint">Drag on the preview to move the dividers.</string>
+    <string name="regional_prompt_n">Region %1$d prompt</string>
+    <string name="regional_done">Done</string>
+    <string name="regional_button_off">Regional prompt (beta): off</string>
+    <string name="regional_button_on_columns">Regional prompt (beta): %1$d columns</string>
+    <string name="regional_button_on_rows">Regional prompt (beta): %1$d rows</string>
+    <string name="regional_button_unsupported">Regional prompt: this backend does not support it</string>
+    <string name="canvas_region_mode_batch">Batch inpaint</string>
+    <string name="canvas_region_mode_regional">Regional prompt (beta)</string>
+    <string name="canvas_regions_regional_hint">Regional prompt: one generation where each painted region uses the main prompt plus its own. Unpainted areas use the main prompt. Each region makes generation slower.</string>
+    <string name="share_field_regions">Regional prompt</string>
+    <string name="params_import_regions_off">Has a regional prompt; turn on Regional prompting (Settings → Local Dream Modifiers) to use it.</string>
+    <string name="params_import_regions_painted">Painted regions (from the canvas), not applied here: %1$s</string>
+    <string name="params_regions_line">Regional prompt (%1$s): %2$s</string>
 </resources>

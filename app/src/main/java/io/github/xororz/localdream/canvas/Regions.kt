@@ -74,6 +74,14 @@ class CanvasRegion(
     fun isPainted(): Boolean = Selection.fromMask(mask, null) != null
 }
 
+/**
+ * What the magic button does with the regions. BATCH_INPAINT: one inpaint per
+ * region, chained. REGIONAL: a single generation where each region gets its
+ * own prompt (regional prompting, beta; needs the Local Dream Modifiers
+ * switch and a backend that supports it).
+ */
+enum class RegionMode { BATCH_INPAINT, REGIONAL }
+
 /** One inpaint pass of a regions run, as handed to the generation screen. */
 data class RegionPass(
     /** White-on-transparent ARGB mask at document size (feathered). */

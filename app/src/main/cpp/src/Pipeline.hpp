@@ -99,6 +99,16 @@ struct GenerationRequest {
   // behaviour. Applied with the LCM scheduler only for now.
   bool inpaint_blend_fix = true;
 
+  // Fork: regional prompting (beta). Each region conditions its own area of
+  // the latent with its own prompt; where no region covers the latent the
+  // main prompt applies. Masks are at latent resolution (sample_h x sample_w,
+  // 0..1). Every region costs one extra UNet evaluation per step.
+  struct RegionPrompt {
+    std::string prompt;
+    std::vector<float> mask;
+  };
+  std::vector<RegionPrompt> regions;
+
   // Ultrafix: tiled img2img over an arbitrarily large (upscaled) input.
   // VAE encode, every UNet denoising step and the final decode all run as
   // overlapping fixed-size tiles blended back together, so the QNN graphs
@@ -342,7 +352,10 @@ class Pipeline {
   float nsfw_threshold_ = 0.5f;
 
  private:
-  Conditioning encodePrompts(const GenerationRequest &req);
+  // [prompt_override] replaces req.prompt (regional prompting encodes one
+  // positive per region without copying the request and its image data).
+  Conditioning encodePrompts(const GenerationRequest &req,
+                             const std::string *prompt_override = nullptr);
   xt::xarray<float> encodeImageToLatent(
       const GenerationRequest &req, const xt::xarray<float> &original_image);
   xt::xarray<float> decodeToPixels(const GenerationRequest &req,
@@ -405,16 +418,18 @@ class Pipeline {
   }
 };
 
-inline Conditioning Pipeline::encodePrompts(const GenerationRequest &req) {
+inline Conditioning Pipeline::encodePrompts(const GenerationRequest &req,
+                                           const std::string *prompt_override) {
+  const std::string &prompt = prompt_override ? *prompt_override : req.prompt;
   const int batch_size = 2;
   Conditioning cond;
   cond.hidden_dim = textHiddenDim();
   cond.pooled_dim = textPooledDim();
-  cond.seq_len = text_encoder_.contextLength(req.prompt, req.negative_prompt);
+  cond.seq_len = text_encoder_.contextLength(prompt, req.negative_prompt);
   cond.hidden.assign((size_t)batch_size * cond.seq_len * cond.hidden_dim, 0.0f);
   if (sdxl_) {
     cond.negative_chunks = std::min(cond.seq_len / 77, std::max(1, (text_encoder_.tokenizeInfo(req.negative_prompt).count + 72) / 75));
-    cond.positive_chunks = std::min(cond.seq_len / 77, std::max(1, (text_encoder_.tokenizeInfo(req.prompt).count + 72) / 75));
+    cond.positive_chunks = std::min(cond.seq_len / 77, std::max(1, (text_encoder_.tokenizeInfo(prompt).count + 72) / 75));
     cond.pooled.assign((size_t)batch_size * cond.pooled_dim, 0.0f);
     cond.time_ids.assign((size_t)batch_size * 6, 0.0f);
     for (int b = 0; b < batch_size; b++) {
@@ -438,7 +453,7 @@ inline Conditioning Pipeline::encodePrompts(const GenerationRequest &req) {
       !cache_dir.empty() &&
       !text_encoder_.promptHasEmbedding(req.negative_prompt);
   bool pos_cache_eligible =
-      !cache_dir.empty() && !text_encoder_.promptHasEmbedding(req.prompt);
+      !cache_dir.empty() && !text_encoder_.promptHasEmbedding(prompt);
 
   const uint32_t cache_mode =
       isAnima() ? prompt_cache::kModeAnima
@@ -453,7 +468,7 @@ inline Conditioning Pipeline::encodePrompts(const GenerationRequest &req) {
                          cond.negHidden(), cond.negPooled());
   bool pos_hit =
       pos_cache_eligible &&
-      prompt_cache::load(cache_dir, req.prompt, cache_mode, cond.seq_len,
+      prompt_cache::load(cache_dir, prompt, cache_mode, cond.seq_len,
                          cond.hidden_dim, cond.pooled_dim, cond.posHidden(),
                          cond.posPooled());
 
@@ -466,7 +481,7 @@ inline Conditioning Pipeline::encodePrompts(const GenerationRequest &req) {
   }
 
   ProcessedPromptPair processed = text_encoder_.processPromptPair(
-      req.prompt, req.negative_prompt, cond.seq_len);
+      prompt, req.negative_prompt, cond.seq_len);
 
   auto parsed_input_text = text_encoder_.decode(processed.ids);
   QNN_INFO("Parsed Input Text: %s", parsed_input_text.c_str());
@@ -481,7 +496,7 @@ inline Conditioning Pipeline::encodePrompts(const GenerationRequest &req) {
                        cond.negPooled());
   }
   if (!pos_hit && pos_cache_eligible) {
-    prompt_cache::save(cache_dir, req.prompt, cache_mode, cond.seq_len,
+    prompt_cache::save(cache_dir, prompt, cache_mode, cond.seq_len,
                        cond.hidden_dim, cond.pooled_dim, cond.posHidden(),
                        cond.posPooled());
   }
@@ -955,6 +970,29 @@ inline GenerationResult Pipeline::generate(
     // --- CLIP ---
     auto clip_start = std::chrono::high_resolution_clock::now();
     Conditioning cond = encodePrompts(req);
+
+    // Regional prompting: one positive conditioning per region, and per-region
+    // latent weights. Masks are normalised where regions overlap; whatever
+    // they leave uncovered keeps the main prompt (base weight).
+    std::vector<Conditioning> region_conds;
+    std::vector<xt::xarray<float>> region_weights;
+    xt::xarray<float> region_base_weight;
+    if (!req.regions.empty()) {
+      const std::vector<size_t> wshape = {1, 1, (size_t)sample_height,
+                                          (size_t)sample_width};
+      xt::xarray<float> total = xt::zeros<float>(wshape);
+      for (const auto &r : req.regions) {
+        region_conds.push_back(encodePrompts(req, &r.prompt));
+        xt::xarray<float> m = xt::adapt(r.mask, wshape);
+        region_weights.push_back(m);
+        total = xt::eval(total + m);
+      }
+      xt::xarray<float> norm = xt::maximum(total, 1.0f);
+      for (auto &w : region_weights) w = xt::eval(w / norm);
+      region_base_weight = xt::eval(1.0f - xt::minimum(total, 1.0f));
+      std::cout << "Regional prompting: " << req.regions.size()
+                << " regions\n";
+    }
     std::cout << "CLIP dur: " << elapsedMs(clip_start) << "ms\n";
     current_step++;
     progress_callback(current_step, total_run_steps, "");
@@ -1120,18 +1158,44 @@ inline GenerationResult Pipeline::generate(
         runUnetStep(req, latents_in_vec.data(), current_ts, skip_uncond, cond,
                     unet_out_latents.data());
 
-        if (skip_uncond) {
+        if (region_conds.empty() && skip_uncond) {
           // cfg = 1 path: only the cond half of unet_out_latents was filled.
           std::vector<float> cond_only(
               unet_out_latents.begin() + single_latent_size,
               unet_out_latents.end());
           noise_pred = xt::adapt(cond_only, shape);
-        } else {
+        } else if (region_conds.empty()) {
           xt::xarray<float> noise_pred_batch =
               xt::adapt(unet_out_latents, shape_batch2);
           xt::xarray<float> uncond = xt::view(noise_pred_batch, 0);
           xt::xarray<float> txt = xt::view(noise_pred_batch, 1);
           noise_pred = xt::eval(uncond + req.cfg * (txt - uncond));
+        } else {
+          // Regional prompting: the positive prediction is the main prompt's
+          // where no region covers the latent, blended with one extra
+          // positive-only pass per region by the region weights. The
+          // unconditional half (negative prompt) is shared.
+          std::vector<float> pos(unet_out_latents.begin() + single_latent_size,
+                                 unet_out_latents.end());
+          xt::xarray<float> txt =
+              xt::eval(xt::adapt(pos, shape) * region_base_weight);
+          std::vector<float> region_out(batch_size * single_latent_size);
+          for (size_t r = 0; r < region_conds.size(); ++r) {
+            runUnetStep(req, latents_in_vec.data(), current_ts,
+                        /*skip_uncond=*/true, region_conds[r],
+                        region_out.data());
+            std::vector<float> rpos(region_out.begin() + single_latent_size,
+                                    region_out.end());
+            txt = xt::eval(txt + xt::adapt(rpos, shape) * region_weights[r]);
+          }
+          if (skip_uncond) {
+            noise_pred = txt;
+          } else {
+            xt::xarray<float> noise_pred_batch =
+                xt::adapt(unet_out_latents, shape_batch2);
+            xt::xarray<float> uncond = xt::view(noise_pred_batch, 0);
+            noise_pred = xt::eval(uncond + req.cfg * (txt - uncond));
+          }
         }
       }
 

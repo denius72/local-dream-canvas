@@ -93,6 +93,7 @@ import io.github.xororz.localdream.canvas.CanvasRegion
 import io.github.xororz.localdream.canvas.CanvasTool
 import io.github.xororz.localdream.canvas.CanvasView
 import io.github.xororz.localdream.canvas.ProjectStore
+import io.github.xororz.localdream.canvas.RegionMode
 import io.github.xororz.localdream.canvas.RegionPass
 import io.github.xororz.localdream.canvas.Selection
 import io.github.xororz.localdream.canvas.SelectionMode
@@ -142,6 +143,13 @@ class CanvasHost(
     val generateRegions: (base: Bitmap?, passes: List<RegionPass>, background: Boolean) -> Boolean = { _, _, _ -> false },
     /** Duration of the last finished generation, for the regions time note. */
     val lastJobMs: () -> Long? = { null },
+    /** Regional prompting is on in Settings and the backend supports it. */
+    val regionalAvailable: Boolean = false,
+    /**
+     * One generation with a prompt per region ([image] null = txt2img).
+     * Each pair is (region prompt, white-on-transparent mask at doc size).
+     */
+    val generateRegional: (image: Bitmap?, regions: List<Pair<String, Bitmap>>) -> Boolean = { _, _ -> false },
 )
 
 /** Process-lifetime flag: "Don't show again" lasts until the app restarts. */
@@ -277,6 +285,35 @@ fun CanvasScreen(host: CanvasHost, initialImage: Bitmap?, onClose: () -> Unit) {
         }
     }
 
+    // What the regions do right now: null = regions off (or nothing can use
+    // them), else the chosen mode, falling back to whichever is available.
+    fun regionsRunMode(): RegionMode? = when {
+        !doc.regionsEnabled -> null
+        host.canInpaint && host.regionalAvailable -> doc.regionMode
+        host.canInpaint -> RegionMode.BATCH_INPAINT
+        host.regionalAvailable -> RegionMode.REGIONAL
+        else -> null
+    }
+
+    // Regional prompting: one generation; each painted region with a prompt
+    // conditions its own area (the backend adds the main prompt in front).
+    fun runRegional(flat: Bitmap, blank: Boolean) {
+        val regions = doc.regions.mapNotNull { r ->
+            if (r.prompt.isBlank()) return@mapNotNull null
+            val sel = Selection.fromMask(r.mask, null) ?: return@mapNotNull null
+            r.prompt.trim() to sel.toInpaintMask(editor.maskFeather)
+        }
+        if (regions.isEmpty()) {
+            toast(str(R.string.canvas_regions_none))
+            return
+        }
+        val useImage = !blank && host.canImg2img
+        if (editor.acceptMode == AcceptMode.NEW_LAYER && !doc.canAddLayer()) {
+            toast(str(R.string.canvas_no_free_layers_toast, doc.maxLayers))
+        }
+        if (host.generateRegional(if (useImage) flat else null, regions)) magicSource = flat
+    }
+
     fun runRegions(flat: Bitmap, blank: Boolean) {
         val passes = doc.regions.mapNotNull { regionPass(it) }
         if (passes.isEmpty()) {
@@ -330,9 +367,18 @@ fun CanvasScreen(host: CanvasHost, initialImage: Bitmap?, onClose: () -> Unit) {
         }
         val flat = doc.compositeVisible(includePaper = true)
         val blank = doc.isBlank()
-        if (doc.regionsEnabled && host.canInpaint) {
-            runRegions(flat, blank)
-            return
+        when (regionsRunMode()) {
+            RegionMode.BATCH_INPAINT -> {
+                runRegions(flat, blank)
+                return
+            }
+
+            RegionMode.REGIONAL -> {
+                runRegional(flat, blank)
+                return
+            }
+
+            null -> Unit
         }
         if (!blank && !host.canImg2img) toast(str(R.string.canvas_img2img_disabled_toast))
         val useImage = !blank && host.canImg2img
@@ -455,7 +501,7 @@ fun CanvasScreen(host: CanvasHost, initialImage: Bitmap?, onClose: () -> Unit) {
                 ) {
                     LayersPanel(doc, onMessage = ::toast, onRename = { renameLayer = it }, onImportImage = { importImageLauncher.launch("image/*") })
                 }
-                if (doc.regionsEnabled && host.canInpaint) {
+                if (regionsRunMode() != null) {
                     RegionChips(
                         doc = doc,
                         editor = editor,
@@ -499,9 +545,11 @@ fun CanvasScreen(host: CanvasHost, initialImage: Bitmap?, onClose: () -> Unit) {
                     editor.selectTool(CanvasTool.ERASER)
                 }
                 // The magic button, labelled with what it will run.
-                val modeLabel = remember(doc.version, doc.inpaintMask, host.canImg2img, doc.regionsEnabled) {
+                val regionsMode = regionsRunMode()
+                val modeLabel = remember(doc.version, doc.inpaintMask, host.canImg2img, regionsMode) {
                     when {
-                        doc.regionsEnabled && host.canInpaint -> "REGIONS"
+                        regionsMode == RegionMode.REGIONAL -> "REGIONAL"
+                        regionsMode == RegionMode.BATCH_INPAINT -> "REGIONS"
                         !host.canImg2img || doc.isBlank() -> "TXT2IMG"
                         doc.inpaintMask != null && host.canInpaint -> "INPAINT"
                         else -> "IMG2IMG"
@@ -826,7 +874,7 @@ fun CanvasScreen(host: CanvasHost, initialImage: Bitmap?, onClose: () -> Unit) {
                         },
                         style = MaterialTheme.typography.bodySmall,
                     )
-                    if (host.canInpaint) {
+                    if (host.canInpaint || host.regionalAvailable) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(stringResource(R.string.canvas_regions_mode), style = MaterialTheme.typography.bodyMedium)
@@ -840,6 +888,21 @@ fun CanvasScreen(host: CanvasHost, initialImage: Bitmap?, onClose: () -> Unit) {
                                     }
                                 },
                             )
+                        }
+                        if (doc.regionsEnabled && host.canInpaint && host.regionalAvailable) {
+                            // Both uses of the painted regions; only one runs.
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                androidx.compose.material3.FilterChip(
+                                    selected = doc.regionMode == RegionMode.BATCH_INPAINT,
+                                    onClick = { doc.regionMode = RegionMode.BATCH_INPAINT; doc.touch() },
+                                    label = { Text(stringResource(R.string.canvas_region_mode_batch)) },
+                                )
+                                androidx.compose.material3.FilterChip(
+                                    selected = doc.regionMode == RegionMode.REGIONAL,
+                                    onClick = { doc.regionMode = RegionMode.REGIONAL; doc.touch() },
+                                    label = { Text(stringResource(R.string.canvas_region_mode_regional)) },
+                                )
+                            }
                         }
                         if (doc.regionsEnabled) {
                             OutlinedButton(onClick = {
@@ -876,6 +939,7 @@ fun CanvasScreen(host: CanvasHost, initialImage: Bitmap?, onClose: () -> Unit) {
         RegionsDialog(
             doc = doc,
             editor = editor,
+            regional = regionsRunMode() == RegionMode.REGIONAL,
             onPaint = { region ->
                 editor.activeRegionId = region.id
                 editor.maskErase = false

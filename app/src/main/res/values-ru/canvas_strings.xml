@@ -302,4 +302,28 @@
     <string name="canvas_regions_none">Ни у одной области нет одновременно закраски и промпта</string>
     <string name="canvas_regions_slow_note">Будет создано %1$d изображений подряд, около %2$d мин на этой модели. Можно продолжать работать.</string>
 
+    <!-- Regional prompting (beta) -->
+    <string name="modifier_regional">Региональный промпт</string>
+    <string name="modifier_beta">BETA</string>
+    <string name="modifier_regional_hint">Свой промпт для каждой области изображения за одну генерацию (экран промпта: полосы; холст: закрашенные области). Меняет цикл генерации в бэкенде; каждая область замедляет генерацию. Недоступно для моделей DiT.</string>
+    <string name="regional_title">Региональный промпт (beta)</string>
+    <string name="regional_enable">Использовать региональный промпт</string>
+    <string name="regional_hint">Каждая полоса использует основной промпт плюс свой; негативный промпт общий. Модель запускается %1$d раз за шаг, поэтому генерация во столько же раз медленнее.</string>
+    <string name="regional_count">Области</string>
+    <string name="regional_columns">Столбцы</string>
+    <string name="regional_rows">Строки</string>
+    <string name="regional_drag_hint">Тяните по превью, чтобы двигать разделители.</string>
+    <string name="regional_prompt_n">Промпт области %1$d</string>
+    <string name="regional_done">Готово</string>
+    <string name="regional_button_off">Региональный промпт (beta): выкл.</string>
+    <string name="regional_button_on_columns">Региональный промпт (beta): столбцов: %1$d</string>
+    <string name="regional_button_on_rows">Региональный промпт (beta): строк: %1$d</string>
+    <string name="regional_button_unsupported">Региональный промпт: бэкенд не поддерживает</string>
+    <string name="canvas_region_mode_batch">Пакетный inpaint</string>
+    <string name="canvas_region_mode_regional">Региональный промпт (beta)</string>
+    <string name="canvas_regions_regional_hint">Региональный промпт: одна генерация, где каждая закрашенная область использует основной промпт плюс свой. Незакрашенные места используют основной промпт. Каждая область замедляет генерацию.</string>
+    <string name="share_field_regions">Региональный промпт</string>
+    <string name="params_import_regions_off">Есть региональный промпт; включите «Региональный промпт» (Настройки → Модификаторы Local Dream), чтобы его использовать.</string>
+    <string name="params_import_regions_painted">Закрашенные области (с холста) здесь не применяются: %1$s</string>
+    <string name="params_regions_line">Региональный промпт (%1$s): %2$s</string>
 </resources>

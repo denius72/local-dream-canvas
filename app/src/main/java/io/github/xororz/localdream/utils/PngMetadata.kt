@@ -30,6 +30,8 @@ data class A1111Params(
     val height: Int? = null,
     val model: String? = null,
     val denoiseStrength: Float? = null,
+    /** Regional prompting (fork, beta): RegionsInfo JSON, written quoted. */
+    val regions: String? = null,
 ) {
     fun format(): String = buildString {
         append(prompt.trim())
@@ -49,6 +51,9 @@ data class A1111Params(
         if (width != null && height != null) parts += "Size: ${width}x$height"
         model?.let { parts += "Model: ${it.replace(",", " ")}" }
         denoiseStrength?.let { parts += "Denoising strength: ${trimFloat(it)}" }
+        // Quoted (JSON string escaping) since the value has commas, as A1111
+        // itself does for structured values.
+        regions?.let { parts += "Regions: ${org.json.JSONObject.quote(it)}" }
         parts += "Version: Local Dream Canvas"
         append(parts.joinToString(", "))
     }
@@ -215,7 +220,13 @@ object PngMetadata {
     }
 }
 
-fun GenerationParameters.toA1111(modelName: String?, mode: GenerationMode = this.mode): A1111Params = A1111Params(
+// [includeRegions]: write the regional prompting info (only where the caller
+// has checked the Regional prompting switch, or for a generation that used it).
+fun GenerationParameters.toA1111(
+    modelName: String?,
+    mode: GenerationMode = this.mode,
+    includeRegions: Boolean = false,
+): A1111Params = A1111Params(
     prompt = prompt,
     negativePrompt = negativePrompt,
     steps = steps,
@@ -226,6 +237,7 @@ fun GenerationParameters.toA1111(modelName: String?, mode: GenerationMode = this
     height = height,
     model = modelName,
     denoiseStrength = if (mode == GenerationMode.IMG2IMG || mode == GenerationMode.INPAINT) denoiseStrength else null,
+    regions = if (includeRegions) regions?.toJson()?.toString() else null,
 )
 
 /**

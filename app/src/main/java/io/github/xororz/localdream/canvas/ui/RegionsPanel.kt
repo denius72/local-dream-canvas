@@ -98,6 +98,8 @@ internal fun RegionChips(
 internal fun RegionsDialog(
     doc: CanvasDocument,
     editor: CanvasEditorState,
+    /** Regional prompting: one pass, so no background pass, seeds, denoise or redo. */
+    regional: Boolean = false,
     onPaint: (CanvasRegion) -> Unit,
     onRegenerate: (CanvasRegion, sameSeed: Boolean) -> Unit,
     onDismiss: () -> Unit,
@@ -107,8 +109,11 @@ internal fun RegionsDialog(
         title = { Text(stringResource(R.string.canvas_regions)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.canvas_regions_hint), style = MaterialTheme.typography.bodySmall)
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(if (regional) R.string.canvas_regions_regional_hint else R.string.canvas_regions_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (!regional) Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.canvas_region_background), style = MaterialTheme.typography.bodyMedium)
                         Text(
@@ -135,6 +140,7 @@ internal fun RegionsDialog(
                         onPaint = { onPaint(region) },
                         onRegenerate = { onRegenerate(region, it) },
                         onChanged = { doc.touch() },
+                        regional = regional,
                     )
                 }
                 if (doc.regions.size < RegionPalette.max) {
@@ -165,6 +171,7 @@ private fun RegionRow(
     onPaint: () -> Unit,
     onRegenerate: (sameSeed: Boolean) -> Unit,
     onChanged: () -> Unit,
+    regional: Boolean = false,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -204,6 +211,7 @@ private fun RegionRow(
             minLines = 2,
             modifier = Modifier.fillMaxWidth(),
         )
+        if (regional) return@Column
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = region.seed,

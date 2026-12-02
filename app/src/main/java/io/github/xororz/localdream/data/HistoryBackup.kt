@@ -127,7 +127,9 @@ object HistoryBackup {
         ZipOutputStream(BufferedOutputStream(output)).use { zip ->
             zip.setLevel(Deflater.BEST_SPEED)
             zip.putNextEntry(ZipEntry(MANIFEST_NAME))
-            val manifest = buildManifest(items)
+            // The upstream-compatible export (no canvas) also leaves out the
+            // fork's per-item extras, so its manifest is exactly upstream's.
+            val manifest = buildManifest(items, forkExtras = includeCanvas)
             if (includeCanvas) manifest.put("canvas", buildCanvasManifest(context, projects))
             zip.write(manifest.toString().toByteArray())
             zip.closeEntry()
@@ -346,9 +348,9 @@ object HistoryBackup {
         }
     }
 
-    private fun buildManifest(items: List<HistoryEntity>): JSONObject {
+    private fun buildManifest(items: List<HistoryEntity>, forkExtras: Boolean): JSONObject {
         val array = JSONArray()
-        items.forEach { array.put(entityToJson(it)) }
+        items.forEach { array.put(entityToJson(it, forkExtras)) }
         return JSONObject().apply {
             put("format", FORMAT)
             put("version", VERSION)
@@ -357,7 +359,7 @@ object HistoryBackup {
         }
     }
 
-    private fun entityToJson(e: HistoryEntity): JSONObject = JSONObject().apply {
+    private fun entityToJson(e: HistoryEntity, forkExtras: Boolean): JSONObject = JSONObject().apply {
         put("modelId", e.modelId)
         put("timestamp", e.timestamp)
         put("imagePath", e.imagePath)
@@ -376,6 +378,9 @@ object HistoryBackup {
         put("runOnCpu", e.runOnCpu)
         put("useOpenCL", e.useOpenCL)
         put("favorite", e.favorite)
+        // Fork: regional prompting info (upstream's importer would ignore it,
+        // but the compatible export leaves it out anyway).
+        if (forkExtras) e.regions?.let { put("regions", it) }
     }
 
     private fun jsonToEntity(json: JSONObject): HistoryEntity? {
@@ -406,6 +411,7 @@ object HistoryBackup {
             runOnCpu = json.optBoolean("runOnCpu", false),
             useOpenCL = json.optBoolean("useOpenCL", false),
             favorite = json.optBoolean("favorite", false),
+            regions = json.optString("regions").ifEmpty { null },
         )
     }
 }
