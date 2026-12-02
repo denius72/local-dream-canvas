@@ -87,7 +87,8 @@ object ParamShare {
         "seed (integer >= 0; remove the key for a random seed), scheduler (one of " +
         ModelConfig.VALID_SCHEDULERS.joinToString(", ") + "), denoise_strength (0-1, img2img/inpaint only: " +
         "how much of the input image is redrawn), regions (regional prompting, only with that setting on: " +
-        "layout \"columns\" or \"rows\" with one ratio and one prompt per region, 2-4 regions; each region " +
+        "layout \"columns\" or \"rows\" with one ratio and one prompt per region, 2-4 regions, optional " +
+        "\"weights\" 0-2 per region (below 1 mixes the main prompt back in, above 1 wins the borders); each region " +
         "runs on the main prompt plus its own; \"painted\" regions come from the canvas and are not applied). " +
         "Context only, not applied: model_id, model_name, " +
         "width, height, mode, inpaint_blend_fix. Unknown keys are ignored and out-of-range values " +

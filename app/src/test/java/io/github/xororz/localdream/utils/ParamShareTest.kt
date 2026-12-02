@@ -133,6 +133,22 @@ class ParamShareTest {
     }
 
     @Test
+    fun regionWeightsRoundTripAndClamp() {
+        val strips = io.github.xororz.localdream.data.RegionsInfo(
+            "rows",
+            listOf(0.5f, 0.5f),
+            listOf("sky", "sea"),
+            weights = listOf(1.5f, 0.5f),
+        )
+        val imported = ParamShare.tryDecode(ParamShare.buildJson(params.copy(regions = strips), "m", allFields))!!
+        assertEquals(listOf(1.5f, 0.5f), imported.regions!!.weights)
+
+        val json = JSONObject(ParamShare.buildJson(params.copy(regions = strips), "m", allFields))
+        json.getJSONObject("regions").put("weights", org.json.JSONArray(listOf(5.0, -1.0)))
+        assertEquals(listOf(2f, 0f), ParamShare.tryDecode(json.toString())!!.regions!!.weights)
+    }
+
+    @Test
     fun invalidRegionsAreIgnored() {
         val json = JSONObject(build()).apply {
             put("regions", JSONObject().put("layout", "diagonal").put("prompts", org.json.JSONArray(listOf("x"))))

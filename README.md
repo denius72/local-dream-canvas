@@ -95,7 +95,8 @@ Dream Modifiers**, so the original behavior is one switch away.
 - **Regional prompting (beta, off by default)**: a different prompt per area
   in one generation. On the prompt page the image is split into 2-4 columns or
   rows (drag to resize); in the canvas it uses the painted regions. Each area
-  uses the main prompt plus its own, and every region adds one model pass per
+  uses the main prompt plus its own and has a weight (0-2: below 1 it mixes
+  with the main prompt, above 1 it takes over shared borders), and every region adds one model pass per
   step, so it is that much slower. Works on SD1.5, SDXL and Anima, not on DiT
   models. Needs this fork's backend (a remote host running upstream is
   detected and the option is disabled). While the switch is on, the region

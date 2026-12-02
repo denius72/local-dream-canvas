@@ -111,8 +111,8 @@ class CanvasDocument(val width: Int, val height: Int) {
     }
 
     /** Re-adds a saved region (project load, resize). */
-    fun restoreRegion(color: Int, mask: Bitmap, prompt: String, seed: String, denoise: Float): CanvasRegion {
-        val region = CanvasRegion(nextRegionId++, color, mask, prompt, seed, denoise)
+    fun restoreRegion(color: Int, mask: Bitmap, prompt: String, seed: String, denoise: Float, weight: Float = 1f): CanvasRegion {
+        val region = CanvasRegion(nextRegionId++, color, mask, prompt, seed, denoise, weight)
         regions.add(region)
         return region
     }
@@ -543,7 +543,7 @@ class CanvasDocument(val width: Int, val height: Int) {
         regions.forEach { r ->
             val mask = Selection.empty(w, h)
             Canvas(mask).drawBitmap(r.mask, null, dst, paint)
-            out.restoreRegion(r.color, mask, r.prompt, r.seed, r.denoise)
+            out.restoreRegion(r.color, mask, r.prompt, r.seed, r.denoise, r.weight)
         }
         out.regionsEnabled = regionsEnabled
         out.regionBackgroundPass = regionBackgroundPass

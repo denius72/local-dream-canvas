@@ -1,5 +1,13 @@
 package io.github.xororz.localdream.ui.screens
 
+import android.content.Context
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalContext
+import io.github.xororz.localdream.data.ModelStorage
+import io.github.xororz.localdream.data.TagMatchType
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -285,5 +293,93 @@ internal fun ControlledPromptTagTextField(
                 TagAutocompleteRepository.adjustActiveTagWeight(text, sel, -0.1)
             }
         },
+    )
+}
+
+// Build embedding TagSuggestion rows for [query] from [names]. Returns at most
+// [limit] entries: prefix matches first, then contains matches. Comparison
+// normalizes spaces/dashes to underscores so users typing either form match.
+internal fun embeddingSuggestions(names: List<String>, query: String, limit: Int = 5): List<TagSuggestion> {
+    if (names.isEmpty()) return emptyList()
+    val q = query.trim()
+        .lowercase()
+        .replace(' ', '_')
+        .replace('-', '_')
+    if (q.isEmpty()) return emptyList()
+    val prefix = mutableListOf<TagSuggestion>()
+    val contains = mutableListOf<TagSuggestion>()
+    for (name in names) {
+        val normalized = name.lowercase().replace(' ', '_').replace('-', '_')
+        val idx = normalized.indexOf(q)
+        if (idx < 0) continue
+        val suggestion = TagSuggestion(
+            replacementTag = name,
+            primaryText = name,
+            secondaryText = null,
+            matchType = TagMatchType.Embedding,
+            category = 0,
+            postCount = 0,
+            score = 0,
+        )
+        if (idx == 0) prefix += suggestion else contains += suggestion
+    }
+    return (prefix + contains).take(limit)
+}
+
+/** Names of the imported textual-inversion embeddings (file name stems). */
+internal suspend fun loadEmbeddingNames(context: Context): List<String> = withContext(Dispatchers.IO) {
+    ModelStorage.embeddingsDir(context)
+        .takeIf { it.isDirectory }
+        ?.listFiles()
+        ?.asSequence()
+        ?.filter { it.isFile && it.extension.equals("safetensors", ignoreCase = true) }
+        ?.map { it.nameWithoutExtension }
+        ?.sortedBy { it.lowercase() }
+        ?.toList()
+        .orEmpty()
+}
+
+/**
+ * A prompt field with the tag dictionary and embedding suggestions, the same
+ * as the main prompt, for prompts that live outside the screen's two main
+ * fields (regional prompting strips, canvas regions). [text] is the source of
+ * truth; edits come back through [onTextChange].
+ */
+@Composable
+internal fun DictionaryPromptField(
+    text: String,
+    onTextChange: (String) -> Unit,
+    label: @Composable (() -> Unit),
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val repository = remember { TagAutocompleteRepository.getInstance(context) }
+    // Same switch as the main prompt (Settings); read once per field.
+    val enabled = remember {
+        context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE).getBoolean("enable_tag_autocomplete", true)
+    }
+    val dictState by repository.state.collectAsState()
+    val available = enabled && dictState.mainImported
+    var embeddingNames by remember { mutableStateOf<List<String>>(emptyList()) }
+    val controller = rememberPromptFieldController(
+        repository = repository,
+        suggestionCount = 128,
+        embeddingSuggestionsFor = { embeddingSuggestions(embeddingNames, it) },
+    )
+    controller.autocompleteAvailable = available
+    val latestOnChange by rememberUpdatedState(onTextChange)
+    controller.onTextCommitted = { latestOnChange(controller.text) }
+    // Outside changes (count change, import) replace the field's text.
+    LaunchedEffect(text) {
+        if (text != controller.text) controller.replaceText(text)
+    }
+    LaunchedEffect(controller.isFocused) {
+        if (controller.isFocused) embeddingNames = loadEmbeddingNames(context)
+    }
+    ControlledPromptTagTextField(
+        controller = controller,
+        autocompleteAvailable = available,
+        label = label,
+        modifier = modifier,
     )
 }

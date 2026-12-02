@@ -326,4 +326,6 @@
     <string name="params_import_regions_off">Есть региональный промпт; включите «Региональный промпт» (Настройки → Модификаторы Local Dream), чтобы его использовать.</string>
     <string name="params_import_regions_painted">Закрашенные области (с холста) здесь не применяются: %1$s</string>
     <string name="params_regions_line">Региональный промпт (%1$s): %2$s</string>
+    <string name="regional_weight">Вес %1$s</string>
+    <string name="regional_weight_hint">Вес области (0–2): ниже 1 область смешивается с основным промптом, выше 1 она забирает границы, общие с другими.</string>
 </resources>

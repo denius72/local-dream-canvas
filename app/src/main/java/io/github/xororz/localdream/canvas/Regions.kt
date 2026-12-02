@@ -41,6 +41,7 @@ class CanvasRegion(
     prompt: String = "",
     seed: String = "",
     denoise: Float = 1f,
+    weight: Float = 1f,
 ) {
     var mask: Bitmap = mask
         private set
@@ -52,6 +53,9 @@ class CanvasRegion(
 
     /** Inpaint strength inside the region; 1 redraws it from scratch. */
     var denoise by mutableFloatStateOf(denoise)
+
+    /** Regional prompting weight, 0..2 (batch inpaint ignores it). */
+    var weight by mutableFloatStateOf(weight)
 
     /** Seed the last run used, for "regenerate with the same seed". */
     var lastSeed by mutableStateOf<Long?>(null)
@@ -81,6 +85,9 @@ class CanvasRegion(
  * switch and a backend that supports it).
  */
 enum class RegionMode { BATCH_INPAINT, REGIONAL }
+
+/** One area of a regional prompting run: prompt, ARGB mask at doc size, weight. */
+data class RegionalArea(val prompt: String, val mask: Bitmap, val weight: Float)
 
 /** One inpaint pass of a regions run, as handed to the generation screen. */
 data class RegionPass(

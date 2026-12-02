@@ -17,22 +17,34 @@ data class RegionsInfo(
     val layout: String,
     val ratios: List<Float> = emptyList(),
     val prompts: List<String>,
+    /** Region weights (0..2); empty = all 1. */
+    val weights: List<Float> = emptyList(),
 ) {
     val isStrips: Boolean get() = layout == LAYOUT_COLUMNS || layout == LAYOUT_ROWS
+
+    fun weightOf(i: Int): Float = weights.getOrElse(i) { 1f }
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("layout", layout)
         if (ratios.isNotEmpty()) put("ratios", JSONArray(ratios.map { (it * 1000).toInt() / 1000.0 }))
         put("prompts", JSONArray(prompts))
+        if (weights.any { it != 1f }) put("weights", JSONArray(weights.map { (it * 100).toInt() / 100.0 }))
     }
 
     /** One line for the parameters dialog / PNG metadata. */
-    fun summary(): String = prompts.mapIndexed { i, p -> "${i + 1}: $p" }.joinToString(" | ")
+    fun summary(): String = prompts.mapIndexed { i, p ->
+        val w = weightOf(i)
+        if (w != 1f) "${i + 1} (×${trim(w)}): $p" else "${i + 1}: $p"
+    }.joinToString(" | ")
 
     companion object {
         const val LAYOUT_COLUMNS = "columns"
         const val LAYOUT_ROWS = "rows"
         const val LAYOUT_PAINTED = "painted"
+        val WEIGHT_RANGE = 0f..2f
+
+        private fun trim(f: Float): String =
+            String.format(java.util.Locale.US, "%.2f", f).trimEnd('0').trimEnd('.')
 
         /** Tolerant: unknown layouts, bad ratios or empty prompts give null. */
         fun fromJson(j: JSONObject?): RegionsInfo? {
@@ -45,7 +57,10 @@ data class RegionsInfo(
                 ?.let { r -> r.map { it / r.sum() } }
                 .orEmpty()
             if (layout != LAYOUT_PAINTED && (ratios.size !in 2..4)) return null
-            return RegionsInfo(layout, ratios, prompts)
+            val weights = j.optJSONArray("weights")?.let { a ->
+                List(a.length()) { a.optDouble(it, 1.0).toFloat().coerceIn(WEIGHT_RANGE) }
+            }?.takeIf { it.size == prompts.size }.orEmpty()
+            return RegionsInfo(layout, ratios, prompts, weights)
         }
 
         fun parse(text: String?): RegionsInfo? =

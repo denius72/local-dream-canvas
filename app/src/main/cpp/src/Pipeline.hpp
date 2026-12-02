@@ -103,9 +103,14 @@ struct GenerationRequest {
   // the latent with its own prompt; where no region covers the latent the
   // main prompt applies. Masks are at latent resolution (sample_h x sample_w,
   // 0..1). Every region costs one extra UNet evaluation per step.
+  // [weight] (0..2, default 1) scales the region's mask: below 1 the main
+  // prompt mixes back in inside the region, above 1 the region wins the
+  // soft borders it shares with others. A region never counts for more than
+  // its own prediction (no extrapolation).
   struct RegionPrompt {
     std::string prompt;
     std::vector<float> mask;
+    float weight = 1.0f;
   };
   std::vector<RegionPrompt> regions;
 
@@ -983,7 +988,7 @@ inline GenerationResult Pipeline::generate(
       xt::xarray<float> total = xt::zeros<float>(wshape);
       for (const auto &r : req.regions) {
         region_conds.push_back(encodePrompts(req, &r.prompt));
-        xt::xarray<float> m = xt::adapt(r.mask, wshape);
+        xt::xarray<float> m = xt::eval(xt::adapt(r.mask, wshape) * r.weight);
         region_weights.push_back(m);
         total = xt::eval(total + m);
       }

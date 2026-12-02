@@ -27,7 +27,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,6 +48,7 @@ import io.github.xororz.localdream.canvas.RegionPalette
 import io.github.xororz.localdream.data.RegionsInfo
 import io.github.xororz.localdream.utils.Http
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Request
@@ -68,16 +68,24 @@ data class RegionalLayout(
     /** Strip sizes, summing to 1. */
     val ratios: List<Float> = listOf(0.5f, 0.5f),
     val prompts: List<String> = listOf("", ""),
+    /** Strip weights, 0..2 (see RegionsInfo / the backend's RegionPrompt). */
+    val weights: List<Float> = listOf(1f, 1f),
 ) {
     val count: Int get() = ratios.size
+
+    fun weightOf(i: Int): Float = weights.getOrElse(i) { 1f }
 
     fun withCount(n: Int): RegionalLayout = copy(
         ratios = List(n) { 1f / n },
         prompts = List(n) { prompts.getOrElse(it) { "" } },
+        weights = List(n) { weightOf(it) },
     )
 
     fun withPrompt(i: Int, text: String): RegionalLayout =
         copy(prompts = prompts.toMutableList().also { it[i] = text })
+
+    fun withWeight(i: Int, w: Float): RegionalLayout =
+        copy(weights = List(count) { if (it == i) w.coerceIn(RegionsInfo.WEIGHT_RANGE) else weightOf(it) })
 
     /** Moves divider [k] (between strip k and k+1) by [delta] of the image. */
     fun movedDivider(k: Int, delta: Float): RegionalLayout {
@@ -96,6 +104,7 @@ data class RegionalLayout(
         layout = if (columns) RegionsInfo.LAYOUT_COLUMNS else RegionsInfo.LAYOUT_ROWS,
         ratios = ratios,
         prompts = prompts,
+        weights = List(count) { weightOf(it) },
     )
 
     fun toJson(): JSONObject = JSONObject().apply {
@@ -103,6 +112,7 @@ data class RegionalLayout(
         put("columns", columns)
         put("ratios", JSONArray(ratios.map { it.toDouble() }))
         put("prompts", JSONArray(prompts))
+        put("weights", JSONArray(List(count) { weightOf(it).toDouble() }))
     }
 
     companion object {
@@ -114,6 +124,7 @@ data class RegionalLayout(
                 columns = info.layout == RegionsInfo.LAYOUT_COLUMNS,
                 ratios = info.ratios,
                 prompts = info.prompts,
+                weights = List(info.prompts.size) { info.weightOf(it) },
             )
         }
 
@@ -123,11 +134,13 @@ data class RegionalLayout(
                 ?.let { r -> r.map { it / r.sum() } }
                 ?: return RegionalLayout()
             val prompts = j.optJSONArray("prompts")?.let { a -> List(a.length()) { a.optString(it) } }.orEmpty()
+            val weights = j.optJSONArray("weights")?.let { a -> List(a.length()) { a.optDouble(it, 1.0).toFloat() } }.orEmpty()
             return RegionalLayout(
                 enabled = j.optBoolean("enabled", false),
                 columns = j.optBoolean("columns", true),
                 ratios = ratios,
                 prompts = List(ratios.size) { prompts.getOrElse(it) { "" } },
+                weights = List(ratios.size) { weights.getOrElse(it) { 1f }.coerceIn(RegionsInfo.WEIGHT_RANGE) },
             )
         }
     }
@@ -193,6 +206,7 @@ fun buildRegionsJson(
     mainPrompt: String,
     prompts: List<String>,
     masks: List<Bitmap>,
+    weights: List<Float>,
     effW: Int,
     effH: Int,
     canvasW: Int,
@@ -212,6 +226,7 @@ fun buildRegionsJson(
             JSONObject().apply {
                 put("prompt", combineRegionPrompt(mainPrompt, p))
                 put("mask", bitmapToBase64Png(padded))
+                put("weight", weights.getOrElse(i) { 1f }.toDouble())
             },
         )
     }
@@ -243,6 +258,7 @@ fun RegionalPromptDialog(
     onChange: (RegionalLayout) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val latestLayout by rememberUpdatedState(layout)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.regional_title)) },
@@ -281,6 +297,11 @@ fun RegionalPromptDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Text(
+                    stringResource(R.string.regional_weight_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 layout.prompts.forEachIndexed { i, p ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
@@ -290,14 +311,17 @@ fun RegionalPromptDialog(
                                 .background(Color(RegionPalette.colors[i])),
                         )
                         Spacer(Modifier.width(8.dp))
-                        OutlinedTextField(
-                            value = p,
-                            onValueChange = { onChange(layout.withPrompt(i, it)) },
+                        // Same tag dictionary as the main prompt. Edits go through
+                        // the latest layout so typing in one strip never undoes
+                        // another strip's change.
+                        DictionaryPromptField(
+                            text = p,
+                            onTextChange = { onChange(latestLayout.withPrompt(i, it)) },
                             label = { Text(stringResource(R.string.regional_prompt_n, i + 1)) },
-                            minLines = 1,
                             modifier = Modifier.weight(1f),
                         )
                     }
+                    RegionWeightSlider(layout.weightOf(i)) { onChange(layout.withWeight(i, it)) }
                 }
             }
         },
@@ -384,5 +408,23 @@ private fun RegionalPreview(layout: RegionalLayout, aspect: Float, onChange: (Re
                 }
             }
         }
+    }
+}
+
+/** Region weight, 0..2 in steps of 0.05 (shared with the canvas regions panel). */
+@Composable
+fun RegionWeightSlider(weight: Float, onChange: (Float) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            stringResource(R.string.regional_weight, String.format(java.util.Locale.US, "%.2f", weight)),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.width(88.dp),
+        )
+        androidx.compose.material3.Slider(
+            value = weight,
+            onValueChange = { onChange((it * 20).roundToInt() / 20f) },
+            valueRange = RegionsInfo.WEIGHT_RANGE,
+            modifier = Modifier.weight(1f),
+        )
     }
 }

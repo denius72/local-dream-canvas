@@ -95,6 +95,7 @@ import io.github.xororz.localdream.canvas.CanvasView
 import io.github.xororz.localdream.canvas.ProjectStore
 import io.github.xororz.localdream.canvas.RegionMode
 import io.github.xororz.localdream.canvas.RegionPass
+import io.github.xororz.localdream.canvas.RegionalArea
 import io.github.xororz.localdream.canvas.Selection
 import io.github.xororz.localdream.canvas.SelectionMode
 import io.github.xororz.localdream.utils.A1111Params
@@ -149,7 +150,7 @@ class CanvasHost(
      * One generation with a prompt per region ([image] null = txt2img).
      * Each pair is (region prompt, white-on-transparent mask at doc size).
      */
-    val generateRegional: (image: Bitmap?, regions: List<Pair<String, Bitmap>>) -> Boolean = { _, _ -> false },
+    val generateRegional: (image: Bitmap?, regions: List<RegionalArea>) -> Boolean = { _, _ -> false },
 )
 
 /** Process-lifetime flag: "Don't show again" lasts until the app restarts. */
@@ -301,7 +302,7 @@ fun CanvasScreen(host: CanvasHost, initialImage: Bitmap?, onClose: () -> Unit) {
         val regions = doc.regions.mapNotNull { r ->
             if (r.prompt.isBlank()) return@mapNotNull null
             val sel = Selection.fromMask(r.mask, null) ?: return@mapNotNull null
-            r.prompt.trim() to sel.toInpaintMask(editor.maskFeather)
+            RegionalArea(r.prompt.trim(), sel.toInpaintMask(editor.maskFeather), r.weight)
         }
         if (regions.isEmpty()) {
             toast(str(R.string.canvas_regions_none))

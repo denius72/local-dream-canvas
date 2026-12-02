@@ -322,4 +322,6 @@
     <string name="params_import_regions_off">Tem prompt regional; ligue o Prompt regional (Configurações → Modificadores do Local Dream) para usar.</string>
     <string name="params_import_regions_painted">Regiões pintadas (do canvas), não aplicadas aqui: %1$s</string>
     <string name="params_regions_line">Prompt regional (%1$s): %2$s</string>
+    <string name="regional_weight">Peso %1$s</string>
+    <string name="regional_weight_hint">Peso por região (0 a 2): abaixo de 1 a região se mistura com o prompt principal, acima de 1 ela toma as bordas que divide com as outras.</string>
 </resources>

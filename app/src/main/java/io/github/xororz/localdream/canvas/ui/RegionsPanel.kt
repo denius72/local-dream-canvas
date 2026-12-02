@@ -22,7 +22,7 @@ import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -85,7 +85,7 @@ internal fun RegionChips(
             }
         }
         IconButton(onClick = onOpenList, modifier = Modifier.size(30.dp)) {
-            Icon(Icons.Default.List, stringResource(R.string.canvas_regions), tint = Color.White)
+            Icon(Icons.AutoMirrored.Filled.List, stringResource(R.string.canvas_regions), tint = Color.White)
         }
     }
 }
@@ -201,17 +201,23 @@ private fun RegionRow(
                 Icon(Icons.Default.Delete, stringResource(R.string.canvas_region_delete))
             }
         }
-        OutlinedTextField(
-            value = region.prompt,
-            onValueChange = {
+        // Same tag dictionary as the main prompt.
+        io.github.xororz.localdream.ui.screens.DictionaryPromptField(
+            text = region.prompt,
+            onTextChange = {
                 region.prompt = it
                 onChanged()
             },
             label = { Text(stringResource(R.string.canvas_region_prompt)) },
-            minLines = 2,
             modifier = Modifier.fillMaxWidth(),
         )
-        if (regional) return@Column
+        if (regional) {
+            io.github.xororz.localdream.ui.screens.RegionWeightSlider(region.weight) {
+                region.weight = it
+                onChanged()
+            }
+            return@Column
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = region.seed,

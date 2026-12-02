@@ -288,6 +288,7 @@ inline GenerationRequest parseGenerationRequest(const nlohmann::json &json,
       GenerationRequest::RegionPrompt region;
       region.prompt = r.value("prompt", "");
       if (region.prompt.empty()) continue;
+      region.weight = std::clamp(r.value("weight", 1.0f), 0.0f, 2.0f);
       try {
         const std::string dec = base64_decode(r["mask"].get<std::string>());
         const std::vector<uint8_t> buf(dec.begin(), dec.end());

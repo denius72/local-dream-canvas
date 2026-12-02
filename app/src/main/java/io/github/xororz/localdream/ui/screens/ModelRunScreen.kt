@@ -145,14 +145,12 @@ import io.github.xororz.localdream.data.HistoryFilter
 import io.github.xororz.localdream.data.HistoryItem
 import io.github.xororz.localdream.data.HistoryManager
 import io.github.xororz.localdream.data.ModelRepository
-import io.github.xororz.localdream.data.ModelStorage
 import io.github.xororz.localdream.data.ModifierOptions
 import io.github.xororz.localdream.data.RegionsInfo
 import io.github.xororz.localdream.data.PatchScanner
 import io.github.xororz.localdream.data.RemoteRepository
 import io.github.xororz.localdream.data.Resolution
 import io.github.xororz.localdream.data.TagAutocompleteRepository
-import io.github.xororz.localdream.data.TagMatchType
 import io.github.xororz.localdream.data.TagSuggestion
 import io.github.xororz.localdream.data.UpscalerRepository
 import io.github.xororz.localdream.service.BackendService
@@ -508,35 +506,8 @@ fun ModelRunScreen(
     // without re-entering the screen.
     var embeddingNames by remember { mutableStateOf<List<String>>(emptyList()) }
 
-    // Build embedding TagSuggestion rows for the current query. Returns at most
-    // `limit` entries: prefix matches first, then contains matches. Comparison
-    // normalizes spaces/dashes to underscores so users typing either form match.
-    fun embeddingSuggestionsFor(query: String, limit: Int = 5): List<TagSuggestion> {
-        if (embeddingNames.isEmpty()) return emptyList()
-        val q = query.trim()
-            .lowercase()
-            .replace(' ', '_')
-            .replace('-', '_')
-        if (q.isEmpty()) return emptyList()
-        val prefix = mutableListOf<TagSuggestion>()
-        val contains = mutableListOf<TagSuggestion>()
-        for (name in embeddingNames) {
-            val normalized = name.lowercase().replace(' ', '_').replace('-', '_')
-            val idx = normalized.indexOf(q)
-            if (idx < 0) continue
-            val suggestion = TagSuggestion(
-                replacementTag = name,
-                primaryText = name,
-                secondaryText = null,
-                matchType = TagMatchType.Embedding,
-                category = 0,
-                postCount = 0,
-                score = 0,
-            )
-            if (idx == 0) prefix += suggestion else contains += suggestion
-        }
-        return (prefix + contains).take(limit)
-    }
+    fun embeddingSuggestionsFor(query: String, limit: Int = 5): List<TagSuggestion> =
+        embeddingSuggestions(embeddingNames, query, limit)
 
     val promptField = rememberPromptFieldController(
         repository = tagAutocompleteRepository,
@@ -553,18 +524,7 @@ fun ModelRunScreen(
 
     LaunchedEffect(promptField.isFocused, negativePromptField.isFocused) {
         if (!promptField.isFocused && !negativePromptField.isFocused) return@LaunchedEffect
-        val names = withContext(Dispatchers.IO) {
-            ModelStorage.embeddingsDir(context)
-                .takeIf { it.isDirectory }
-                ?.listFiles()
-                ?.asSequence()
-                ?.filter { it.isFile && it.extension.equals("safetensors", ignoreCase = true) }
-                ?.map { it.nameWithoutExtension }
-                ?.sortedBy { it.lowercase() }
-                ?.toList()
-                .orEmpty()
-        }
-        embeddingNames = names
+        embeddingNames = loadEmbeddingNames(context)
     }
 
     var showCropScreen by remember { mutableStateOf(false) }
@@ -1443,7 +1403,16 @@ fun ModelRunScreen(
                 val jobs = try {
                     withContext(Dispatchers.IO) {
                         val regionsJson = regional?.let {
-                            buildRegionsJson(base.prompt, it.prompts, regionalStripMasks(it, effW, effH), effW, effH, canvasW, canvasH)
+                            buildRegionsJson(
+                                base.prompt,
+                                it.prompts,
+                                regionalStripMasks(it, effW, effH),
+                                List(it.count) { i -> it.weightOf(i) },
+                                effW,
+                                effH,
+                                canvasW,
+                                canvasH,
+                            )
                         }
                         val image = if (hasImage) File(context.filesDir, "tmp.txt").readText() else null
                         val mask = if (hasMask) File(context.filesDir, "mask.txt").readText() else null
@@ -1453,7 +1422,7 @@ fun ModelRunScreen(
                                 id = id,
                                 params = base.copy(
                                     seed = fixedSeed ?: randomQueueSeed(),
-                                    regions = if (regionsJson != null) regional?.toInfo() else null,
+                                    regions = if (regionsJson != null) regional.toInfo() else null,
                                 ),
                                 effectiveWidth = effW,
                                 effectiveHeight = effH,
@@ -2005,7 +1974,7 @@ fun ModelRunScreen(
     fun enqueueCanvasGeneration(
         image: Bitmap?,
         mask: Bitmap?,
-        regions: List<Pair<String, Bitmap>>? = null,
+        regions: List<io.github.xororz.localdream.canvas.RegionalArea>? = null,
     ): Boolean {
         if (isUpscaling || isUltrafixPreparing || (isRunning && !queueActive)) return false
         val mode = when {
@@ -2057,7 +2026,7 @@ fun ModelRunScreen(
                         val imagePayload = image?.let { bitmapToBase64Png(toUpload(it)) }
                         val maskPayload = if (image != null) mask?.let { bitmapToBase64Png(toUpload(it)) } else null
                         val regionsJson = regions?.let { r ->
-                            buildRegionsJson(base.prompt, r.map { it.first }, r.map { it.second }, effW, effH, canvasW, canvasH)
+                            buildRegionsJson(base.prompt, r.map { it.prompt }, r.map { it.mask }, r.map { it.weight }, effW, effH, canvasW, canvasH)
                         }
                         ids.map { id ->
                             val job = QueueJob(
@@ -2065,7 +2034,11 @@ fun ModelRunScreen(
                                 params = base.copy(
                                     seed = fixedSeed ?: randomQueueSeed(),
                                     regions = if (regionsJson != null) {
-                                        RegionsInfo(RegionsInfo.LAYOUT_PAINTED, prompts = regions.orEmpty().map { it.first })
+                                        RegionsInfo(
+                                            RegionsInfo.LAYOUT_PAINTED,
+                                            prompts = regions.orEmpty().map { it.prompt },
+                                            weights = regions.orEmpty().map { it.weight },
+                                        )
                                     } else {
                                         null
                                     },
@@ -3106,6 +3079,7 @@ fun ModelRunScreen(
                                             mainPrompt,
                                             regional.prompts,
                                             regionalStripMasks(regional, effW, effH),
+                                            List(regional.count) { regional.weightOf(it) },
                                             effW,
                                             effH,
                                             canvasW,
@@ -3134,7 +3108,7 @@ fun ModelRunScreen(
                                             denoiseStrength = denoiseStrength,
                                             useOpenCL = useOpenCL,
                                             scheduler = scheduler,
-                                            regions = if (hasRegions) regional?.toInfo() else null,
+                                            regions = if (hasRegions) regional.toInfo() else null,
                                         )
 
                                         val batchIntent = Intent(

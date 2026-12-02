@@ -125,6 +125,7 @@ object ProjectStore {
                         put("prompt", region.prompt)
                         put("seed", region.seed)
                         put("denoise", region.denoise.toDouble())
+                        put("weight", region.weight.toDouble())
                         put("file", entry)
                     },
                 )
@@ -201,6 +202,7 @@ object ProjectStore {
                     prompt = j.optString("prompt"),
                     seed = j.optString("seed"),
                     denoise = j.optDouble("denoise", 1.0).toFloat().coerceIn(0f, 1f),
+                    weight = j.optDouble("weight", 1.0).toFloat().coerceIn(0f, 2f),
                 )
             }
         }

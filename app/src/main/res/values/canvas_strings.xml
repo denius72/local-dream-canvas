@@ -323,4 +323,6 @@
     <string name="params_import_regions_off">Has a regional prompt; turn on Regional prompting (Settings → Local Dream Modifiers) to use it.</string>
     <string name="params_import_regions_painted">Painted regions (from the canvas), not applied here: %1$s</string>
     <string name="params_regions_line">Regional prompt (%1$s): %2$s</string>
+    <string name="regional_weight">Weight %1$s</string>
+    <string name="regional_weight_hint">Weight per region (0-2): below 1 the region mixes with the main prompt, above 1 it takes over the borders it shares with others.</string>
 </resources>
