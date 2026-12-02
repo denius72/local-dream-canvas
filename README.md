@@ -65,6 +65,12 @@ MediBang Paint.
 - The gear button holds the prompt, negative prompt, denoise strength and batch
   count, plus the usual steps / CFG / seed / sampler. It can also load a prompt
   from the Local Dream history or from a PNG, which helps when you switch models.
+- **Regions** (gear → Regions): paint areas in colours, each with its own
+  prompt. The magic button then inpaints them one by one, each on the previous
+  result, after an optional pass over the whole image with the main prompt
+  (batch inpaint). Each region uses the main prompt plus its own; only the
+  final image goes to the history. One region can be redone on the current
+  canvas, with the same or a new seed. Regions are saved with the project.
 
 ## Differences from vanilla Local Dream (besides the canvas)
 
@@ -79,6 +85,15 @@ Dream Modifiers**, so the original behavior is one switch away.
   survives into the final image. Other schedulers are not affected. On by
   default; turn off **Fix inpaint artifacts (LCM / DMD2)** for the upstream
   behavior.
+- **Generation queue**: Generate stays available while an image is being
+  made; each tap queues a snapshot of the current settings (image and mask
+  copied, random seed fixed), so you can change the prompt and queue again
+  right away. Reorder or cancel from the list under the button. The queue lasts
+  while the model screen is open. On by default.
+- **Shared parameters as readable JSON**: with Base64 off, the shared
+  parameters are indented JSON with a short description of the format, so a
+  chat assistant can edit the prompt and hand it back. Import finds the JSON
+  inside a chat reply, clamps out-of-range values and shows what changes.
 - **Prompt in saved PNGs**, in the A1111 `parameters` format (Civitai, ComfyUI
   and most viewers read it). On by default; turn it off (Local Dream Modifiers)
   for plain images.

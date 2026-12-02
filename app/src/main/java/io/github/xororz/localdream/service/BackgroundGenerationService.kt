@@ -162,6 +162,22 @@ class BackgroundGenerationService : Service() {
         // Backend to talk to: the local backend by default, or a remote host's
         // generation port when running in connected-device mode.
         val backendHost = intent.getStringExtra("backend_host") ?: LOCAL_BACKEND_HOST
+        // Queued jobs (fork) carry their own copies of the image, mask and
+        // references, since the screen keeps rewriting the shared scratch
+        // files while jobs wait. Without these extras the shared files are
+        // read as before.
+        val imageFile = intent.getStringExtra("image_path")?.let { File(it) }
+            ?: File(applicationContext.filesDir, "tmp.txt")
+        val maskFileForJob = intent.getStringExtra("mask_path")?.let { File(it) }
+            ?: File(applicationContext.filesDir, "mask.txt")
+        val refsFileForJob = intent.getStringExtra("refs_path")?.let { File(it) }
+            ?: File(applicationContext.filesDir, "dit_references.json")
+        // A queued job keeps the inpaint-fix setting it was queued with.
+        val inpaintBlendFix = if (intent.hasExtra("inpaint_blend_fix")) {
+            intent.getBooleanExtra("inpaint_blend_fix", true)
+        } else {
+            ModifierOptions.inpaintBlendFix(applicationContext)
+        }
 
         val image = if (ultrafix) {
             try {
@@ -177,7 +193,7 @@ class BackgroundGenerationService : Service() {
             }
         } else if (intent.getBooleanExtra("has_image", false)) {
             try {
-                val tmpFile = File(applicationContext.filesDir, "tmp.txt")
+                val tmpFile = imageFile
                 if (tmpFile.exists()) {
                     tmpFile.readText()
                 } else {
@@ -192,7 +208,7 @@ class BackgroundGenerationService : Service() {
         }
         val mask = if (intent.getBooleanExtra("has_mask", false)) {
             try {
-                val maskFile = File(applicationContext.filesDir, "mask.txt")
+                val maskFile = maskFileForJob
                 if (maskFile.exists()) {
                     maskFile.readText()
                 } else {
@@ -211,7 +227,7 @@ class BackgroundGenerationService : Service() {
         }
         val referenceImages = if (intent.getBooleanExtra("has_reference_images", false)) {
             try {
-                val refsFile = File(applicationContext.filesDir, "dit_references.json")
+                val refsFile = refsFileForJob
                 if (refsFile.exists()) JSONArray(refsFile.readText()) else null
             } catch (e: Exception) {
                 Log.e("GenerationService", "Failed to read DiT reference images", e)
@@ -251,6 +267,7 @@ class BackgroundGenerationService : Service() {
                 ultrafix,
                 ultrafixTileSize,
                 backendHost,
+                inpaintBlendFix,
             )
         }
 
@@ -278,6 +295,7 @@ class BackgroundGenerationService : Service() {
         ultrafix: Boolean,
         ultrafixTileSize: Int,
         backendHost: String,
+        inpaintBlendFix: Boolean,
     ) = withContext(Dispatchers.IO) {
         // Set once the complete event is fully handled; a socket teardown
         // racing the service shutdown after that point is not an error.
@@ -307,7 +325,7 @@ class BackgroundGenerationService : Service() {
                 // the full image (the backend rejects it as well).
                 put("show_diffusion_process", if (ultrafix) false else showProcess)
                 put("show_diffusion_stride", showStride)
-                put("inpaint_blend_fix", ModifierOptions.inpaintBlendFix(applicationContext))
+                put("inpaint_blend_fix", inpaintBlendFix)
                 if (ultrafix) {
                     put("ultrafix", true)
                     put("tile_size", ultrafixTileSize)

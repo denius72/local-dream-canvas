@@ -89,9 +89,11 @@ import io.github.xororz.localdream.canvas.CanvasDocument
 import io.github.xororz.localdream.canvas.CanvasEditorState
 import io.github.xororz.localdream.canvas.CanvasGenParams
 import io.github.xororz.localdream.canvas.CanvasLayer
+import io.github.xororz.localdream.canvas.CanvasRegion
 import io.github.xororz.localdream.canvas.CanvasTool
 import io.github.xororz.localdream.canvas.CanvasView
 import io.github.xororz.localdream.canvas.ProjectStore
+import io.github.xororz.localdream.canvas.RegionPass
 import io.github.xororz.localdream.canvas.Selection
 import io.github.xororz.localdream.canvas.SelectionMode
 import io.github.xororz.localdream.utils.A1111Params
@@ -132,10 +134,23 @@ class CanvasHost(
     /** True when a seed is set, which makes the backend run a single image. */
     val seedFixed: () -> Boolean,
     val saveToGallery: suspend (Bitmap) -> Boolean,
+    /**
+     * Regions run (batch inpaint): an optional pass over the whole image with
+     * the main prompt ([base] null = txt2img), then one inpaint per region on
+     * the previous result. Returns false if it could not start.
+     */
+    val generateRegions: (base: Bitmap?, passes: List<RegionPass>, background: Boolean) -> Boolean = { _, _, _ -> false },
+    /** Duration of the last finished generation, for the regions time note. */
+    val lastJobMs: () -> Long? = { null },
 )
 
 /** Process-lifetime flag: "Don't show again" lasts until the app restarts. */
 private object GenerateHintSession {
+    var dismissed = false
+}
+
+/** Same, for the "a regions run takes a while" note. */
+private object RegionsNoteSession {
     var dismissed = false
 }
 
@@ -193,6 +208,9 @@ fun CanvasScreen(host: CanvasHost, initialImage: Bitmap?, onClose: () -> Unit) {
     var showGenerateHint by remember { mutableStateOf(false) }
     var askAspect by remember { mutableStateOf(false) }
     var generateAfterResize by remember { mutableStateOf(false) }
+    var showRegions by remember { mutableStateOf(false) }
+    // Shown after a long regions run has started (it does not block it).
+    var slowRegionsNote by remember { mutableStateOf<String?>(null) }
 
     fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
     val resources = LocalResources.current
@@ -234,6 +252,68 @@ fun CanvasScreen(host: CanvasHost, initialImage: Bitmap?, onClose: () -> Unit) {
         doc = doc.resizedTo(host.width, host.height, fill)
     }
 
+    // Seeds are fixed here (typed seed, or a new random one) and remembered
+    // per region, so "regenerate with the same seed" can repeat a run.
+    // sameSeed: true = the last run's seed, false = a fresh random one,
+    // null (a full run) = the typed seed, or random when blank.
+    fun regionPass(region: CanvasRegion, sameSeed: Boolean? = null): RegionPass? {
+        if (region.prompt.isBlank()) return null
+        val sel = Selection.fromMask(region.mask, null) ?: return null
+        val random = { kotlin.random.Random.nextLong(0L, 1L shl 31) }
+        val seed = when (sameSeed) {
+            true -> region.lastSeed ?: region.seed.toLongOrNull() ?: random()
+            false -> random()
+            null -> region.seed.toLongOrNull() ?: random()
+        }
+        region.lastSeed = seed
+        return RegionPass(sel.toInpaintMask(editor.maskFeather), region.prompt.trim(), seed, region.denoise)
+    }
+
+    fun noteIfSlow(passes: Int) {
+        val per = host.lastJobMs() ?: return
+        val total = per * passes
+        if (total >= 2 * 60_000L && !RegionsNoteSession.dismissed) {
+            slowRegionsNote = str(R.string.canvas_regions_slow_note, passes, (total / 60_000L).coerceAtLeast(1))
+        }
+    }
+
+    fun runRegions(flat: Bitmap, blank: Boolean) {
+        val passes = doc.regions.mapNotNull { regionPass(it) }
+        if (passes.isEmpty()) {
+            toast(str(R.string.canvas_regions_none))
+            return
+        }
+        val background = doc.regionBackgroundPass
+        // A blank canvas with a background pass starts from txt2img; otherwise
+        // the drawing is the base (the colour overlay never is).
+        val base = if (blank && background) null else flat
+        if (editor.acceptMode == AcceptMode.NEW_LAYER && !doc.canAddLayer()) {
+            toast(str(R.string.canvas_no_free_layers_toast, doc.maxLayers))
+        }
+        if (host.generateRegions(base, passes, background)) {
+            magicSource = flat
+            noteIfSlow(passes.size + if (background) 1 else 0)
+        }
+    }
+
+    // One region again, on the canvas as it is now (e.g. after accepting a
+    // regions result): the rest of the image is the context.
+    fun regenerateRegion(region: CanvasRegion, sameSeed: Boolean) {
+        editor.commitTransform()
+        if (host.isBusy()) {
+            toast(str(R.string.canvas_generation_running))
+            return
+        }
+        val pass = regionPass(region, sameSeed)
+        if (pass == null) {
+            toast(str(R.string.canvas_regions_none))
+            return
+        }
+        val flat = doc.compositeVisible(includePaper = true)
+        showRegions = false
+        if (host.generateRegions(flat, listOf(pass), false)) magicSource = flat
+    }
+
     fun runMagic(confirmed: Boolean = false, aspectChecked: Boolean = false) {
         if (!confirmed && !GenerateHintSession.dismissed) {
             showGenerateHint = true
@@ -250,6 +330,10 @@ fun CanvasScreen(host: CanvasHost, initialImage: Bitmap?, onClose: () -> Unit) {
         }
         val flat = doc.compositeVisible(includePaper = true)
         val blank = doc.isBlank()
+        if (doc.regionsEnabled && host.canInpaint) {
+            runRegions(flat, blank)
+            return
+        }
         if (!blank && !host.canImg2img) toast(str(R.string.canvas_img2img_disabled_toast))
         val useImage = !blank && host.canImg2img
         val sel = doc.inpaintMask
@@ -371,6 +455,26 @@ fun CanvasScreen(host: CanvasHost, initialImage: Bitmap?, onClose: () -> Unit) {
                 ) {
                     LayersPanel(doc, onMessage = ::toast, onRename = { renameLayer = it }, onImportImage = { importImageLauncher.launch("image/*") })
                 }
+                if (doc.regionsEnabled && host.canInpaint) {
+                    RegionChips(
+                        doc = doc,
+                        editor = editor,
+                        onSelect = { region ->
+                            editor.activeRegionId = region.id
+                            editor.maskErase = false
+                            editor.selectTool(CanvasTool.INPAINT)
+                        },
+                        onAdd = {
+                            doc.addRegion()?.let { region ->
+                                editor.activeRegionId = region.id
+                                editor.maskErase = false
+                                editor.selectTool(CanvasTool.INPAINT)
+                            }
+                        },
+                        onOpenList = { showRegions = true },
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 6.dp),
+                    )
+                }
                 if (busy) {
                     androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
                 }
@@ -395,8 +499,9 @@ fun CanvasScreen(host: CanvasHost, initialImage: Bitmap?, onClose: () -> Unit) {
                     editor.selectTool(CanvasTool.ERASER)
                 }
                 // The magic button, labelled with what it will run.
-                val modeLabel = remember(doc.version, doc.inpaintMask, host.canImg2img) {
+                val modeLabel = remember(doc.version, doc.inpaintMask, host.canImg2img, doc.regionsEnabled) {
                     when {
+                        doc.regionsEnabled && host.canInpaint -> "REGIONS"
                         !host.canImg2img || doc.isBlank() -> "TXT2IMG"
                         doc.inpaintMask != null && host.canInpaint -> "INPAINT"
                         else -> "IMG2IMG"
@@ -721,6 +826,28 @@ fun CanvasScreen(host: CanvasHost, initialImage: Bitmap?, onClose: () -> Unit) {
                         },
                         style = MaterialTheme.typography.bodySmall,
                     )
+                    if (host.canInpaint) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(stringResource(R.string.canvas_regions_mode), style = MaterialTheme.typography.bodyMedium)
+                                Text(stringResource(R.string.canvas_regions_mode_hint), style = MaterialTheme.typography.bodySmall)
+                            }
+                            androidx.compose.material3.Switch(
+                                checked = doc.regionsEnabled,
+                                onCheckedChange = { on ->
+                                    doc.setRegionsEnabled(on)?.let { first ->
+                                        if (editor.activeRegion == null) editor.activeRegionId = first.id
+                                    }
+                                },
+                            )
+                        }
+                        if (doc.regionsEnabled) {
+                            OutlinedButton(onClick = {
+                                showGenSettings = false
+                                showRegions = true
+                            }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.canvas_regions)) }
+                        }
+                    }
                     OutlinedButton(onClick = {
                         showGenSettings = false
                         host.openAdvanced()
@@ -742,6 +869,35 @@ fun CanvasScreen(host: CanvasHost, initialImage: Bitmap?, onClose: () -> Unit) {
                 }
             },
             confirmButton = { TextButton(onClick = { showGenSettings = false }) { Text(stringResource(R.string.canvas_ok)) } },
+        )
+    }
+
+    if (showRegions) {
+        RegionsDialog(
+            doc = doc,
+            editor = editor,
+            onPaint = { region ->
+                editor.activeRegionId = region.id
+                editor.maskErase = false
+                editor.selectTool(CanvasTool.INPAINT)
+                showRegions = false
+            },
+            onRegenerate = { region, sameSeed -> regenerateRegion(region, sameSeed) },
+            onDismiss = { showRegions = false },
+        )
+    }
+
+    slowRegionsNote?.let { note ->
+        AlertDialog(
+            onDismissRequest = { slowRegionsNote = null },
+            text = { Text(note) },
+            confirmButton = { TextButton(onClick = { slowRegionsNote = null }) { Text(stringResource(R.string.canvas_ok)) } },
+            dismissButton = {
+                TextButton(onClick = {
+                    RegionsNoteSession.dismissed = true
+                    slowRegionsNote = null
+                }) { Text(stringResource(R.string.canvas_dont_show_again)) }
+            },
         )
     }
 
@@ -889,8 +1045,14 @@ private fun OptionsBar(editor: CanvasEditorState, onOpenBrush: () -> Unit, onMes
                     colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color(0xFFFF3B30)),
                 )
                 Chip(stringResource(R.string.canvas_clear), selected = false) {
-                    doc.inpaintMask = null
-                    doc.redraw()
+                    val region = editor.activeRegion
+                    if (region != null) {
+                        region.replaceMask(Selection.empty(doc.width, doc.height))
+                        doc.touch()
+                    } else {
+                        doc.inpaintMask = null
+                        doc.redraw()
+                    }
                 }
             }
 

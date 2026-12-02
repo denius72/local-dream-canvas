@@ -17,6 +17,23 @@
     <string name="modifier_inpaint_fix">Corregir artefactos en el inpaint (LCM / DMD2)</string>
     <string name="modifier_inpaint_fix_hint">Corrige texturas y artefactos al hacer inpaint con el scheduler LCM (p. ej., modelos SDXL DMD2). Los demás schedulers no cambian. Desactívalo para volver al comportamiento original de Local Dream.</string>
 
+    <!-- Generation queue (fork) -->
+    <string name="modifier_queue">Cola de generación</string>
+    <string name="modifier_queue_hint">El botón Generar sigue disponible mientras se crea una imagen: cada toque pone en cola una copia de los ajustes actuales, así puedes cambiar el prompt y volver a encolar enseguida. La cola dura mientras la pantalla del modelo esté abierta. Desactívalo para volver al comportamiento original de Local Dream.</string>
+    <string name="queue_title">Cola · %1$d en espera</string>
+    <string name="queue_eta">Quedan unos %1$s</string>
+    <string name="queue_clear_finished">Borrar terminados</string>
+    <string name="queue_status_pending">En espera</string>
+    <string name="queue_status_running">Generando</string>
+    <string name="queue_status_done">Terminado</string>
+    <string name="queue_status_failed">Falló</string>
+    <string name="queue_status_cancelled">Cancelado</string>
+    <string name="queue_move_up">Subir</string>
+    <string name="queue_move_down">Bajar</string>
+    <string name="queue_cancel">Cancelar</string>
+    <string name="queue_add">Añadir a la cola</string>
+    <string name="queue_interrupt_hint">Detiene la imagen actual y descarta las %1$d que esperan en la cola.</string>
+
     <!-- Shared parameters (JSON copy/paste): fork additions -->
     <string name="params_share_base64_hint">Desactivado: JSON legible, para editarlo o pegarlo en un asistente de chat y cambiar el prompt (incluye una breve descripción del formato). Activado: una línea compacta.</string>
     <string name="params_import_unchanged">sin cambios</string>
@@ -261,4 +278,24 @@
     <string name="canvas_history_title">Cargar prompt del historial</string>
     <string name="canvas_history_empty">El historial está vacío.</string>
     <string name="canvas_no_prompt">(sin prompt)</string>
+
+    <!-- Canvas regions (batch inpaint) -->
+    <string name="canvas_regions">Regiones</string>
+    <string name="canvas_regions_mode">Regiones (inpaint por lotes)</string>
+    <string name="canvas_regions_mode_hint">Pinta zonas en colores, cada una con su prompt; el botón mágico les hace inpaint una por una.</string>
+    <string name="canvas_regions_hint">Elige un color y pinta con el pincel de inpaint; pintar sobre otra región se queda con esos píxeles. Generar hace la pasada de fondo y luego un inpaint por región en este orden, cada uno sobre el resultado anterior. Cada región usa el prompt principal más el suyo. Las regiones sin prompt o sin pintura se omiten.</string>
+    <string name="canvas_region_background">Pasada de fondo primero</string>
+    <string name="canvas_region_background_hint">Genera la imagen entera con el prompt principal antes de las regiones (a partir de tu dibujo, o desde cero en un canvas en blanco).</string>
+    <string name="canvas_region_n">Región %1$d</string>
+    <string name="canvas_region_add">Añadir región</string>
+    <string name="canvas_region_paint">Pintar esta región</string>
+    <string name="canvas_region_delete">Borrar región</string>
+    <string name="canvas_region_prompt">Prompt de esta región</string>
+    <string name="canvas_region_seed">Seed (vacío = aleatoria)</string>
+    <string name="canvas_region_denoise">Denoise</string>
+    <string name="canvas_region_regen_same">Otra vez, misma seed</string>
+    <string name="canvas_region_regen_new">Otra vez, nueva seed</string>
+    <string name="canvas_regions_none">Ninguna región tiene pintura y prompt a la vez</string>
+    <string name="canvas_regions_slow_note">Esta generación hace %1$d imágenes seguidas, unos %2$d min en este modelo. Puedes seguir trabajando mientras tanto.</string>
+
 </resources>

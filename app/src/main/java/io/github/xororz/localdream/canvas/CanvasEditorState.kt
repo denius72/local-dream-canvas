@@ -61,6 +61,15 @@ class CanvasEditorState(context: Context, val doc: CanvasDocument) {
 
     /** Mask being painted right now (ALPHA_8), shown instead of the selection. */
     var maskDraft by mutableStateOf<Bitmap?>(null)
+
+    /** Region the inpaint brush paints into while regions are on (null = the inpaint mask). */
+    var activeRegionId by mutableStateOf<Long?>(null)
+
+    /** Region whose mask [maskDraft] is, so the overlay tints it in that colour. */
+    var maskDraftRegion by mutableStateOf<CanvasRegion?>(null)
+
+    val activeRegion: CanvasRegion?
+        get() = if (doc.regionsEnabled) doc.regions.firstOrNull { it.id == activeRegionId } else null
     var wandTolerance by mutableStateOf(prefs.getInt("wand_tolerance", 32))
     var fillTolerance by mutableStateOf(prefs.getInt("fill_tolerance", 24))
     var fillSampleAll by mutableStateOf(prefs.getBoolean("fill_sample_all", true))

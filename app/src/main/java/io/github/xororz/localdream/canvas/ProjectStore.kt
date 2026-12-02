@@ -109,6 +109,26 @@ object ProjectStore {
                     },
                 )
             }
+            // Regions: one PNG per mask (white, the mask in the alpha channel).
+            val regionsJson = JSONArray()
+            doc.regions.forEachIndexed { i, region ->
+                val entry = "region_$i.png"
+                val argb = Bitmap.createBitmap(doc.width, doc.height, Bitmap.Config.ARGB_8888)
+                android.graphics.Canvas(argb).drawBitmap(region.mask, 0f, 0f, android.graphics.Paint().apply { color = android.graphics.Color.WHITE })
+                zip.putNextEntry(ZipEntry(entry))
+                argb.compress(Bitmap.CompressFormat.PNG, 100, zip)
+                zip.closeEntry()
+                argb.recycle()
+                regionsJson.put(
+                    JSONObject().apply {
+                        put("color", region.color)
+                        put("prompt", region.prompt)
+                        put("seed", region.seed)
+                        put("denoise", region.denoise.toDouble())
+                        put("file", entry)
+                    },
+                )
+            }
             val manifest = JSONObject().apply {
                 put("format", FORMAT_VERSION)
                 put("width", doc.width)
@@ -117,6 +137,10 @@ object ProjectStore {
                 put("active", activeLayerIndex)
                 put("layers", layersJson)
                 params?.let { put("params", it.toJson()) }
+                // Added later; older readers ignore these keys.
+                put("regions", regionsJson)
+                put("regions_enabled", doc.regionsEnabled)
+                put("region_background_pass", doc.regionBackgroundPass)
             }
             zip.putNextEntry(ZipEntry("manifest.json"))
             zip.write(manifest.toString(2).toByteArray())
@@ -157,6 +181,30 @@ object ProjectStore {
             doc.newLayerObject(j.optString("name", "Layer ${i + 1}"), fitted, j.optBoolean("visible", true), j.optDouble("opacity", 1.0).toFloat())
         }
         doc.replaceAll(layers, manifest.optInt("active", layers.lastIndex), manifest.optInt("paper", android.graphics.Color.WHITE))
+        manifest.optJSONArray("regions")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val j = arr.getJSONObject(i)
+                val argb = zip.getEntry(j.optString("file"))?.let { e ->
+                    zip.getInputStream(e).use { BitmapFactory.decodeStream(it) }
+                } ?: continue
+                val mask = Selection.empty(doc.width, doc.height)
+                android.graphics.Canvas(mask).drawBitmap(
+                    argb,
+                    null,
+                    android.graphics.Rect(0, 0, doc.width, doc.height),
+                    android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG),
+                )
+                doc.restoreRegion(
+                    color = j.optInt("color", RegionPalette.colors[i % RegionPalette.max]),
+                    mask = mask,
+                    prompt = j.optString("prompt"),
+                    seed = j.optString("seed"),
+                    denoise = j.optDouble("denoise", 1.0).toFloat().coerceIn(0f, 1f),
+                )
+            }
+        }
+        doc.regionsEnabled = manifest.optBoolean("regions_enabled", false)
+        doc.regionBackgroundPass = manifest.optBoolean("region_background_pass", true)
         val params = manifest.optJSONObject("params")?.let { CanvasGenParams.fromJson(it) }
         LoadedProject(info.name, doc, params)
     }

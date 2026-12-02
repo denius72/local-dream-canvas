@@ -17,6 +17,23 @@
     <string name="modifier_inpaint_fix">Исправить артефакты inpaint (LCM / DMD2)</string>
     <string name="modifier_inpaint_fix_hint">Убирает текстуры и артефакты при inpaint со scheduler LCM (например, в моделях SDXL DMD2). Другие scheduler не затрагиваются. Выключите, чтобы вернуть поведение оригинального Local Dream.</string>
 
+    <!-- Generation queue (fork) -->
+    <string name="modifier_queue">Очередь генерации</string>
+    <string name="modifier_queue_hint">Кнопка «Создать» доступна, пока создаётся изображение: каждое нажатие ставит в очередь снимок текущих настроек, так что можно сразу изменить промпт и добавить ещё. Очередь живёт, пока открыт экран модели. Выключите, чтобы вернуть поведение оригинального Local Dream.</string>
+    <string name="queue_title">Очередь · ожидает: %1$d</string>
+    <string name="queue_eta">Осталось около %1$s</string>
+    <string name="queue_clear_finished">Убрать завершённые</string>
+    <string name="queue_status_pending">Ожидает</string>
+    <string name="queue_status_running">Генерируется</string>
+    <string name="queue_status_done">Готово</string>
+    <string name="queue_status_failed">Ошибка</string>
+    <string name="queue_status_cancelled">Отменено</string>
+    <string name="queue_move_up">Выше</string>
+    <string name="queue_move_down">Ниже</string>
+    <string name="queue_cancel">Отменить</string>
+    <string name="queue_add">В очередь</string>
+    <string name="queue_interrupt_hint">Останавливает текущее изображение и удаляет ожидающие в очереди (%1$d).</string>
+
     <!-- Shared parameters (JSON copy/paste): fork additions -->
     <string name="params_share_base64_hint">Выключено: читаемый JSON, который можно отредактировать или вставить в чат-ассистент, чтобы изменить промпт (в нём есть краткое описание формата). Включено: одна компактная строка.</string>
     <string name="params_import_unchanged">без изменений</string>
@@ -265,4 +282,24 @@
     <string name="canvas_history_title">Загрузить промпт из истории</string>
     <string name="canvas_history_empty">История пуста.</string>
     <string name="canvas_no_prompt">(без промпта)</string>
+
+    <!-- Canvas regions (batch inpaint) -->
+    <string name="canvas_regions">Области</string>
+    <string name="canvas_regions_mode">Области (пакетный inpaint)</string>
+    <string name="canvas_regions_mode_hint">Закрасьте области цветами, у каждой свой промпт; волшебная кнопка перерисует их по очереди.</string>
+    <string name="canvas_regions_hint">Выберите цвет и рисуйте кистью inpaint; закрашивание поверх другой области забирает эти пиксели. Генерация делает фоновый проход, затем inpaint каждой области в этом порядке, каждый поверх предыдущего результата. Каждая область использует основной промпт плюс свой. Области без промпта или без закраски пропускаются.</string>
+    <string name="canvas_region_background">Сначала фоновый проход</string>
+    <string name="canvas_region_background_hint">Создаёт всё изображение по основному промпту перед областями (из вашего рисунка или с нуля на пустом холсте).</string>
+    <string name="canvas_region_n">Область %1$d</string>
+    <string name="canvas_region_add">Добавить область</string>
+    <string name="canvas_region_paint">Рисовать эту область</string>
+    <string name="canvas_region_delete">Удалить область</string>
+    <string name="canvas_region_prompt">Промпт этой области</string>
+    <string name="canvas_region_seed">Seed (пусто = случайный)</string>
+    <string name="canvas_region_denoise">Denoise</string>
+    <string name="canvas_region_regen_same">Ещё раз, тот же seed</string>
+    <string name="canvas_region_regen_new">Ещё раз, новый seed</string>
+    <string name="canvas_regions_none">Ни у одной области нет одновременно закраски и промпта</string>
+    <string name="canvas_regions_slow_note">Будет создано %1$d изображений подряд, около %2$d мин на этой модели. Можно продолжать работать.</string>
+
 </resources>

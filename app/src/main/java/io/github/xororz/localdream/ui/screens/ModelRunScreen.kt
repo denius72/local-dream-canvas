@@ -172,6 +172,7 @@ import io.github.xororz.localdream.utils.ParamShareField
 import io.github.xororz.localdream.utils.performUpscale
 import io.github.xororz.localdream.utils.reportImage
 import io.github.xororz.localdream.canvas.CanvasGenParams
+import io.github.xororz.localdream.canvas.RegionPass
 import io.github.xororz.localdream.canvas.ui.CanvasAiState
 import io.github.xororz.localdream.canvas.ui.CanvasHost
 import io.github.xororz.localdream.canvas.ui.CanvasScreen
@@ -182,6 +183,11 @@ import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -375,6 +381,30 @@ fun ModelRunScreen(
     var base64EncodeDone by remember { mutableStateOf(false) }
     var returnedSeed by remember { mutableStateOf<Long?>(null) }
     var isRunning by remember { mutableStateOf(false) }
+
+    // Generation queue (fork, Settings → Local Dream Modifiers). Read once per
+    // screen entry like the other settings; off keeps upstream's flow intact.
+    // The queue lives as long as this screen: leaving it discards what is left.
+    val queueEnabled = remember { ModifierOptions.generationQueue(context) }
+    val queueJobs = remember { mutableStateListOf<QueueJob>() }
+    var queueRunner: Job? by remember { mutableStateOf(null) }
+    var nextQueueId by remember { mutableLongStateOf(1L) }
+    var lastQueueJobMs by remember { mutableStateOf<Long?>(null) }
+    var queueJobStartedAt by remember { mutableStateOf<Long?>(null) }
+    // Canvas batches queued as groups: results so far, and groups the user
+    // cancelled (their late results must not reopen the canvas overlay).
+    val canvasGroupResults = remember { mutableMapOf<Long, MutableList<Bitmap>>() }
+    val cancelledCanvasGroups = remember { mutableSetOf<Long>() }
+    // Regions runs: groups whose jobs chain, and each one's latest result.
+    val chainGroups = remember { mutableSetOf<Long>() }
+    val chainLastResult = remember { mutableMapOf<Long, Bitmap>() }
+    // Finished jobs per canvas group (done jobs leave the queue list at once).
+    val canvasGroupDone = remember { mutableMapOf<Long, Int>() }
+    var activeCanvasGroup by remember { mutableStateOf<Long?>(null) }
+    // Queued in tap order even though the file copies run off the main thread.
+    val enqueueMutex = remember { Mutex() }
+    val queueActive = queueRunner?.isActive == true
+    remember { runCatching { QueueFiles.clearAll(context) } }
     var progress by remember { mutableFloatStateOf(0f) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var isCheckingBackend by remember { mutableStateOf(true) }
@@ -983,7 +1013,9 @@ fun ModelRunScreen(
     // Compose effects do not, so results are no longer lost when minimized.
     // The UI effect calls it too; it runs once per bitmap.
     val lastHandledResult = remember { arrayOfNulls<Bitmap>(1) }
-    fun handleGenerationComplete(state: GenerationState.Complete) {
+    // [job] is set for queued generations: mode, parameters and the inpaint
+    // stitch state then come from the job's snapshot, not from the screen.
+    fun handleGenerationComplete(state: GenerationState.Complete, job: QueueJob? = null) {
         if (lastHandledResult[0] === state.bitmap) return
         lastHandledResult[0] = state.bitmap
         intermediateBitmap = null
@@ -1013,6 +1045,8 @@ fun ModelRunScreen(
         pendingUltrafix = false
         val canvasMode = pendingCanvasMode
         val currentGenerationMode = when {
+            job != null -> job.params.mode
+
             wasUltrafix -> GenerationMode.ULTRAFIX
 
             canvasMode != null -> canvasMode
@@ -1076,7 +1110,15 @@ fun ModelRunScreen(
         generationParamsModelId = modelId
         imageVersion += 1
 
-        if (!wasUltrafix && canvasMode == null) {
+        val stitch = job?.stitch
+        if (stitch != null) {
+            snapshotIsInpaintMode = stitch.isInpaintMode
+            snapshotSelectedImageUri = stitch.selectedImageUri
+            snapshotCropRect = stitch.cropRect
+            snapshotMaskBitmap = stitch.maskBitmap
+            snapshotDrawingOverlayBitmap = stitch.drawingOverlay
+            snapshotHasOriginalImage = stitch.hasOriginalImage
+        } else if (!wasUltrafix && canvasMode == null) {
             snapshotIsInpaintMode = isInpaintMode
             snapshotSelectedImageUri = selectedImageUri
             snapshotCropRect = cropRect
@@ -1107,6 +1149,311 @@ fun ModelRunScreen(
                     // Interrupted by another scroll; nothing to do.
                 }
             }
+        }
+    }
+
+    // ----- Generation queue (fork) -------------------------------------------
+
+    fun queueEtaMs(): Long? {
+        val per = lastQueueJobMs ?: return null
+        val waiting = queueJobs.count { it.status == QueueJobStatus.PENDING }
+        val runningLeft = if (queueJobs.any { it.status == QueueJobStatus.RUNNING }) {
+            val elapsed = queueJobStartedAt?.let { System.currentTimeMillis() - it } ?: 0L
+            (per - elapsed).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        return per * waiting + runningLeft
+    }
+
+    fun finishQueueJob(job: QueueJob, status: QueueJobStatus, error: String? = null) {
+        job.status = status
+        job.error = error
+        runCatching { job.dir.deleteRecursively() }
+    }
+
+    // Canvas overlay after one job of a canvas batch ended.
+    fun updateCanvasGroupState(group: Long, failure: String?) {
+        if (group in cancelledCanvasGroups) return
+        val results = canvasGroupResults[group].orEmpty().toList()
+        val doneCount = canvasGroupDone[group] ?: 0
+        val left = queueJobs.count { it.canvasGroup == group && it.status == QueueJobStatus.PENDING }
+        canvasAiState = when {
+            failure == null && left > 0 ->
+                CanvasAiState.Running(0f, null, doneCount + 1, doneCount + left, results)
+            results.isNotEmpty() -> CanvasAiState.Done(results)
+            else -> CanvasAiState.Error(failure ?: msgUnknownError)
+        }
+        if (failure != null || left == 0) {
+            canvasGroupResults.remove(group)
+            chainLastResult.remove(group)
+            chainGroups.remove(group)
+            canvasGroupDone.remove(group)
+        }
+    }
+
+    // Stops a queued job. A running one is interrupted; the runner sees the
+    // CANCELLED status and moves on to the next job.
+    fun cancelQueueJob(job: QueueJob) {
+        when (job.status) {
+            QueueJobStatus.PENDING -> {
+                finishQueueJob(job, QueueJobStatus.CANCELLED)
+                queueJobs.remove(job)
+            }
+
+            QueueJobStatus.RUNNING -> {
+                finishQueueJob(job, QueueJobStatus.CANCELLED)
+                queueJobs.remove(job)
+                intermediateBitmap = null
+                BackgroundGenerationService.stop(context)
+            }
+
+            else -> Unit
+        }
+    }
+
+    // Cancels every job of a canvas batch (the canvas overlay's stop button).
+    fun cancelCanvasGroup(group: Long) {
+        cancelledCanvasGroups += group
+        val partial = canvasGroupResults.remove(group).orEmpty().toList()
+        queueJobs.filter { it.canvasGroup == group && !it.isFinished }.forEach { cancelQueueJob(it) }
+        if (pendingCanvasMode != null && queueJobs.none { it.isCanvas && it.status == QueueJobStatus.RUNNING }) {
+            pendingCanvasMode = null
+        }
+        canvasAiState = if (partial.isNotEmpty()) CanvasAiState.Done(partial) else CanvasAiState.Idle
+    }
+
+    fun moveQueueJob(job: QueueJob, delta: Int) {
+        val from = queueJobs.indexOf(job)
+        if (from < 0) return
+        var to = from + delta
+        while (to in queueJobs.indices && queueJobs[to].status != QueueJobStatus.PENDING) to += delta
+        if (to !in queueJobs.indices) return
+        queueJobs[from] = queueJobs[to]
+        queueJobs[to] = job
+    }
+
+    // Drops the whole queue (interrupt, leaving the screen).
+    fun discardQueue() {
+        queueRunner?.cancel()
+        queueRunner = null
+        queueJobs.forEach { if (!it.isFinished) it.status = QueueJobStatus.CANCELLED }
+        queueJobs.clear()
+        canvasGroupResults.clear()
+        chainLastResult.clear()
+        chainGroups.clear()
+        canvasGroupDone.clear()
+        queueJobStartedAt = null
+        runCatching { QueueFiles.clearAll(context) }
+    }
+
+    // Scales a canvas-sized bitmap to the visible size and pads it to the
+    // backend canvas, as every canvas upload does.
+    fun toCanvasUpload(src: Bitmap, effW: Int, effH: Int, canvasW: Int, canvasH: Int): Bitmap {
+        val scaled = if (src.width != effW || src.height != effH) src.scale(effW, effH) else src
+        return if (scaled.width != canvasW || scaled.height != canvasH) {
+            padBitmapToCanvas(scaled, canvasW, canvasH)
+        } else {
+            scaled
+        }
+    }
+
+    suspend fun runQueueJob(job: QueueJob) {
+        job.status = QueueJobStatus.RUNNING
+        generationParamsTmp = job.params
+        pendingUltrafix = false
+        pendingCanvasMode = if (job.isCanvas) job.params.mode else null
+        job.canvasGroup?.let { group ->
+            if (group !in cancelledCanvasGroups) {
+                val done = canvasGroupResults[group].orEmpty().toList()
+                val doneCount = canvasGroupDone[group] ?: 0
+                val left = queueJobs.count {
+                    it.canvasGroup == group &&
+                        (it.status == QueueJobStatus.PENDING || it.status == QueueJobStatus.RUNNING)
+                }
+                canvasAiState = CanvasAiState.Running(0f, null, doneCount + 1, doneCount + left, done)
+            }
+        }
+        val startedAt = System.currentTimeMillis()
+        queueJobStartedAt = startedAt
+        // A chained pass starts from the previous pass's result.
+        val chainReady = if (job.chainInput) {
+            val previous = job.canvasGroup?.let { chainLastResult[it] }
+            previous != null && runCatching {
+                withContext(Dispatchers.IO) {
+                    job.imageFile.writeText(
+                        bitmapToBase64Png(
+                            toCanvasUpload(previous, job.effectiveWidth, job.effectiveHeight, job.params.width, job.params.height),
+                        ),
+                    )
+                }
+            }.isSuccess
+        } else {
+            true
+        }
+        val started = if (chainReady) {
+            runCatching { context.startForegroundService(job.toIntent(context)) }
+        } else {
+            Result.failure(IllegalStateException("previous pass missing"))
+        }
+        if (started.isFailure) {
+            Log.e("ModelRunScreen", "queued job ${job.id} could not start", started.exceptionOrNull())
+            finishQueueJob(job, QueueJobStatus.FAILED, started.exceptionOrNull()?.message ?: "service could not start")
+        } else {
+            // The result, or the user cancelling this job (the service then
+            // goes Idle rather than Complete/Error).
+            val final = combine(
+                BackgroundGenerationService.generationState,
+                snapshotFlow { job.status },
+            ) { state, status -> state to status }
+                .first { (state, status) ->
+                    state is GenerationState.Complete || state is GenerationState.Error ||
+                        status == QueueJobStatus.CANCELLED
+                }
+                .first
+            if (job.status != QueueJobStatus.CANCELLED) {
+                when (final) {
+                    is GenerationState.Complete -> {
+                        if (job.intermediate) {
+                            // Passed on to the next pass only; let the service stop.
+                            BackgroundGenerationService.markBitmapConsumed()
+                        } else {
+                            handleGenerationComplete(final, job)
+                            job.canvasGroup?.let { canvasGroupResults[it]?.add(final.bitmap) }
+                        }
+                        job.canvasGroup?.takeIf { it in chainGroups }?.let { chainLastResult[it] = final.bitmap }
+                        lastQueueJobMs = System.currentTimeMillis() - startedAt
+                        finishQueueJob(job, QueueJobStatus.DONE)
+                        job.canvasGroup?.let { canvasGroupDone[it] = (canvasGroupDone[it] ?: 0) + 1 }
+                        // Done jobs leave the list; the result is in the history.
+                        queueJobs.remove(job)
+                    }
+
+                    is GenerationState.Error -> finishQueueJob(job, QueueJobStatus.FAILED, final.message)
+
+                    else -> Unit
+                }
+            }
+            withTimeoutOrNull(5000L) {
+                BackgroundGenerationService.isServiceRunning.first { !it }
+            }
+            BackgroundGenerationService.resetState()
+        }
+        queueJobStartedAt = null
+        if (job.isCanvas) pendingCanvasMode = null
+        job.canvasGroup?.let { group ->
+            val failed = job.status == QueueJobStatus.FAILED
+            if (failed) {
+                // One failure stops the rest of the canvas batch.
+                queueJobs.filter { it.canvasGroup == group && it.status == QueueJobStatus.PENDING }
+                    .forEach { cancelQueueJob(it) }
+            }
+            updateCanvasGroupState(group, if (failed) job.error ?: msgUnknownError else null)
+        }
+    }
+
+    fun startQueueRunner() {
+        if (queueRunner?.isActive == true) return
+        queueRunner = coroutineScope.launch {
+            isRunning = true
+            try {
+                while (true) {
+                    val next = queueJobs.firstOrNull { it.status == QueueJobStatus.PENDING } ?: break
+                    runQueueJob(next)
+                }
+            } finally {
+                isRunning = false
+                progress = 0f
+                queueJobStartedAt = null
+            }
+        }
+    }
+
+    // Snapshot of the prompt page as one job per batch image. The image, mask
+    // and references are copied into each job's folder right away, so the
+    // user can keep editing (or pick another image) while jobs wait.
+    fun enqueueFromPromptPage() {
+        val count = if (seed.isNotBlank()) 1 else batchCounts.coerceIn(1, 10)
+        val fixedSeed = seed.toLongOrNull()
+        val hasImage = selectedImageUri != null && base64EncodeDone
+        val hasMask = hasImage && isInpaintMode && maskBitmap != null
+        val refs = if (supportsReferenceEditing) editReferenceImages.map { it.base64 } else emptyList()
+        val mode = when {
+            supportsReferenceEditing && (selectedImageUri != null || editReferenceImages.isNotEmpty()) ->
+                GenerationMode.EDIT
+
+            isInpaintMode -> GenerationMode.INPAINT
+
+            selectedImageUri != null -> GenerationMode.IMG2IMG
+
+            else -> GenerationMode.TXT2IMG
+        }
+        val base = GenerationParameters(
+            steps = steps.roundToInt(),
+            cfg = cfg,
+            seed = null,
+            prompt = promptField.text,
+            negativePrompt = negativePromptField.text,
+            generationTime = "",
+            width = currentWidth,
+            height = currentHeight,
+            runOnCpu = model?.runOnCpu ?: false,
+            denoiseStrength = denoiseStrength,
+            useOpenCL = useOpenCL,
+            scheduler = scheduler,
+            mode = mode,
+        )
+        val stitch = StitchSnapshot(
+            isInpaintMode = isInpaintMode,
+            selectedImageUri = selectedImageUri,
+            cropRect = cropRect,
+            maskBitmap = if (isInpaintMode) maskBitmap else null,
+            drawingOverlay = drawingOverlayBitmap,
+            hasOriginalImage = hasOriginalImageForStitch,
+        )
+        val effW = effectiveWidth
+        val effH = effectiveHeight
+        val ratio = aspectRatio
+        val host = backendHost
+        val fix = ModifierOptions.inpaintBlendFix(context)
+        coroutineScope.launch {
+            enqueueMutex.withLock {
+                val ids = List(count) { nextQueueId++ }
+                val jobs = try {
+                    withContext(Dispatchers.IO) {
+                        val image = if (hasImage) File(context.filesDir, "tmp.txt").readText() else null
+                        val mask = if (hasMask) File(context.filesDir, "mask.txt").readText() else null
+                        val refsJson = if (refs.isNotEmpty()) JSONArray().apply { refs.forEach { put(it) } }.toString() else null
+                        ids.map { id ->
+                            val job = QueueJob(
+                                id = id,
+                                params = base.copy(seed = fixedSeed ?: randomQueueSeed()),
+                                effectiveWidth = effW,
+                                effectiveHeight = effH,
+                                aspectRatio = ratio,
+                                backendHost = host,
+                                inpaintBlendFix = fix,
+                                dir = QueueFiles.newDir(context, id),
+                                hasImage = image != null,
+                                hasMask = mask != null,
+                                hasRefs = refsJson != null,
+                                stitch = stitch,
+                            )
+                            image?.let { job.imageFile.writeText(it) }
+                            mask?.let { job.maskFile.writeText(it) }
+                            refsJson?.let { job.refsFile.writeText(it) }
+                            job
+                        }
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    errorMessage = e.message ?: msgUnknownError
+                    return@withLock
+                }
+                queueJobs.addAll(jobs)
+            }
+            startQueueRunner()
         }
     }
 
@@ -1482,6 +1829,7 @@ fun ModelRunScreen(
             }
             saveAllJob?.cancel()
             batchGenerationJob?.cancel()
+            discardQueue()
         } catch (e: Exception) {
             Log.e("ModelRunScreen", "error", e)
         }
@@ -1497,7 +1845,231 @@ fun ModelRunScreen(
     // and the screen alive, so the user can immediately generate again.
     // Runs one generation for the canvas. [image] is the flattened drawing at
     // canvas size (null = txt2img); [mask] is white where to regenerate.
+    // A region pass runs on the main prompt plus the region's own ("main,
+    // region"), so style and subject words from the main prompt carry over.
+    fun regionPrompt(main: String, region: String): String {
+        val m = main.trim().trimEnd(',').trim()
+        val r = region.trim().trimStart(',').trim()
+        return when {
+            m.isEmpty() -> r
+            r.isEmpty() -> m
+            else -> "$m, $r"
+        }
+    }
+
+    // Regions run from the canvas: an optional background pass with the main
+    // prompt, then one inpaint per region, each on the previous result. Runs
+    // through the queue (as one chained group) whether or not the queue
+    // setting is on; only the final image reaches the history and the canvas.
+    fun enqueueRegionChain(base: Bitmap?, passes: List<RegionPass>, background: Boolean): Boolean {
+        if (passes.isEmpty()) return false
+        if (isUpscaling || isUltrafixPreparing || (isRunning && !queueActive)) return false
+        val group = nextQueueId++
+        activeCanvasGroup = group
+        canvasGroupResults[group] = mutableListOf()
+        chainGroups += group
+        val total = passes.size + if (background) 1 else 0
+        canvasAiState = CanvasAiState.Running(0f, null, 1, total)
+        val fixedSeed = seed.toLongOrNull()
+        val common = GenerationParameters(
+            steps = steps.roundToInt(),
+            cfg = cfg,
+            seed = null,
+            prompt = promptField.text,
+            negativePrompt = negativePromptField.text,
+            generationTime = "",
+            width = currentWidth,
+            height = currentHeight,
+            runOnCpu = model?.runOnCpu ?: false,
+            denoiseStrength = denoiseStrength,
+            useOpenCL = useOpenCL,
+            scheduler = scheduler,
+        )
+        val effW = effectiveWidth
+        val effH = effectiveHeight
+        val canvasW = currentWidth
+        val canvasH = currentHeight
+        val ratio = aspectRatio
+        val host = backendHost
+        val fix = ModifierOptions.inpaintBlendFix(context)
+        coroutineScope.launch {
+            enqueueMutex.withLock {
+                val ids = List(total) { nextQueueId++ }
+                val jobs = try {
+                    withContext(Dispatchers.IO) {
+                        val basePayload = base?.let { bitmapToBase64Png(toCanvasUpload(it, effW, effH, canvasW, canvasH)) }
+                        val list = mutableListOf<QueueJob>()
+                        var idIndex = 0
+                        if (background) {
+                            val id = ids[idIndex++]
+                            val job = QueueJob(
+                                id = id,
+                                params = common.copy(
+                                    seed = fixedSeed ?: randomQueueSeed(),
+                                    mode = if (basePayload == null) GenerationMode.TXT2IMG else GenerationMode.IMG2IMG,
+                                ),
+                                effectiveWidth = effW,
+                                effectiveHeight = effH,
+                                aspectRatio = ratio,
+                                backendHost = host,
+                                inpaintBlendFix = fix,
+                                dir = QueueFiles.newDir(context, id),
+                                hasImage = basePayload != null,
+                                hasMask = false,
+                                hasRefs = false,
+                                canvasGroup = group,
+                                intermediate = true,
+                            )
+                            basePayload?.let { job.imageFile.writeText(it) }
+                            list += job
+                        }
+                        passes.forEachIndexed { i, pass ->
+                            val id = ids[idIndex++]
+                            val chained = background || i > 0
+                            val job = QueueJob(
+                                id = id,
+                                params = common.copy(
+                                    prompt = regionPrompt(common.prompt, pass.prompt),
+                                    seed = pass.seed,
+                                    denoiseStrength = pass.denoise,
+                                    mode = GenerationMode.INPAINT,
+                                ),
+                                effectiveWidth = effW,
+                                effectiveHeight = effH,
+                                aspectRatio = ratio,
+                                backendHost = host,
+                                inpaintBlendFix = fix,
+                                dir = QueueFiles.newDir(context, id),
+                                hasImage = true,
+                                hasMask = true,
+                                hasRefs = false,
+                                canvasGroup = group,
+                                chainInput = chained,
+                                intermediate = i < passes.lastIndex,
+                            )
+                            if (!chained) {
+                                // No background pass: the first region starts
+                                // from the canvas drawing (white paper if blank).
+                                job.imageFile.writeText(
+                                    basePayload ?: error("regions run without a base image"),
+                                )
+                            }
+                            job.maskFile.writeText(bitmapToBase64Png(toCanvasUpload(pass.mask, effW, effH, canvasW, canvasH)))
+                            list += job
+                        }
+                        list
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    canvasGroupResults.remove(group)
+                    chainGroups.remove(group)
+                    canvasAiState = CanvasAiState.Error(e.message ?: msgUnknownError)
+                    return@withLock
+                }
+                if (group in cancelledCanvasGroups) {
+                    jobs.forEach { runCatching { it.dir.deleteRecursively() } }
+                } else {
+                    queueJobs.addAll(jobs)
+                }
+            }
+            startQueueRunner()
+        }
+        return true
+    }
+
+    // Queue mode: the canvas batch becomes a group of queued jobs; it may wait
+    // behind prompt-page jobs (the overlay shows "preparing" meanwhile).
+    fun enqueueCanvasGeneration(image: Bitmap?, mask: Bitmap?): Boolean {
+        if (isUpscaling || isUltrafixPreparing || (isRunning && !queueActive)) return false
+        val mode = when {
+            image == null -> GenerationMode.TXT2IMG
+            mask != null -> GenerationMode.INPAINT
+            else -> GenerationMode.IMG2IMG
+        }
+        val total = if (seed.isNotBlank()) 1 else batchCounts.coerceIn(1, 10)
+        val fixedSeed = seed.toLongOrNull()
+        val group = nextQueueId++
+        activeCanvasGroup = group
+        canvasGroupResults[group] = mutableListOf()
+        canvasAiState = CanvasAiState.Running(0f, null, 1, total)
+        val base = GenerationParameters(
+            steps = steps.roundToInt(),
+            cfg = cfg,
+            seed = null,
+            prompt = promptField.text,
+            negativePrompt = negativePromptField.text,
+            generationTime = "",
+            width = currentWidth,
+            height = currentHeight,
+            runOnCpu = model?.runOnCpu ?: false,
+            denoiseStrength = denoiseStrength,
+            useOpenCL = useOpenCL,
+            scheduler = scheduler,
+            mode = mode,
+        )
+        val effW = effectiveWidth
+        val effH = effectiveHeight
+        val canvasW = currentWidth
+        val canvasH = currentHeight
+        val ratio = aspectRatio
+        val host = backendHost
+        val fix = ModifierOptions.inpaintBlendFix(context)
+        coroutineScope.launch {
+            enqueueMutex.withLock {
+                val ids = List(total) { nextQueueId++ }
+                val jobs = try {
+                    withContext(Dispatchers.IO) {
+                        fun toUpload(src: Bitmap): Bitmap {
+                            val scaled = if (src.width != effW || src.height != effH) src.scale(effW, effH) else src
+                            return if (scaled.width != canvasW || scaled.height != canvasH) {
+                                padBitmapToCanvas(scaled, canvasW, canvasH)
+                            } else {
+                                scaled
+                            }
+                        }
+                        val imagePayload = image?.let { bitmapToBase64Png(toUpload(it)) }
+                        val maskPayload = if (image != null) mask?.let { bitmapToBase64Png(toUpload(it)) } else null
+                        ids.map { id ->
+                            val job = QueueJob(
+                                id = id,
+                                params = base.copy(seed = fixedSeed ?: randomQueueSeed()),
+                                effectiveWidth = effW,
+                                effectiveHeight = effH,
+                                aspectRatio = ratio,
+                                backendHost = host,
+                                inpaintBlendFix = fix,
+                                dir = QueueFiles.newDir(context, id),
+                                hasImage = imagePayload != null,
+                                hasMask = maskPayload != null,
+                                hasRefs = false,
+                                canvasGroup = group,
+                            )
+                            imagePayload?.let { job.imageFile.writeText(it) }
+                            maskPayload?.let { job.maskFile.writeText(it) }
+                            job
+                        }
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    canvasGroupResults.remove(group)
+                    canvasAiState = CanvasAiState.Error(e.message ?: msgUnknownError)
+                    return@withLock
+                }
+                if (group in cancelledCanvasGroups) {
+                    jobs.forEach { runCatching { it.dir.deleteRecursively() } }
+                } else {
+                    queueJobs.addAll(jobs)
+                }
+            }
+            startQueueRunner()
+        }
+        return true
+    }
+
     fun startCanvasGeneration(image: Bitmap?, mask: Bitmap?): Boolean {
+        if (queueEnabled) return enqueueCanvasGeneration(image, mask)
         if (isRunning || isUpscaling || isUltrafixPreparing || serviceState is GenerationState.Progress) return false
         val mode = when {
             image == null -> GenerationMode.TXT2IMG
@@ -1615,6 +2187,7 @@ fun ModelRunScreen(
     }
 
     fun interruptGeneration() {
+        discardQueue()
         batchGenerationJob?.cancel()
         batchGenerationJob = null
         BackgroundGenerationService.stop(context)
@@ -1823,25 +2396,31 @@ fun ModelRunScreen(
                 }
             }
 
-            is GenerationState.Complete -> handleGenerationComplete(state)
+            // Queued jobs are handled by the queue runner (it knows the job).
+            is GenerationState.Complete -> if (queueRunner?.isActive != true) handleGenerationComplete(state)
 
             is GenerationState.Error -> {
                 intermediateBitmap = null
-                if (pendingCanvasMode != null) {
+                val queued = queueRunner?.isActive == true
+                if (queued && pendingCanvasMode != null) {
+                    // The queue runner settles the canvas batch.
+                } else if (pendingCanvasMode != null) {
                     // The batch loop decides: partial results stay pickable.
                     val partial = (canvasAiState as? CanvasAiState.Running)?.done.orEmpty()
                     canvasAiState = if (partial.isNotEmpty()) CanvasAiState.Done(partial) else CanvasAiState.Error(state.message)
                 } else {
                     errorMessage = state.message
                 }
-                isRunning = false
+                if (!queued) isRunning = false
                 progress = 0f
                 generationStartTime = null
                 pendingUltrafix = false
             }
 
             else -> {
-                isRunning = false
+                // Between queued jobs the state passes through Idle; the
+                // queue keeps the screen in its running state until empty.
+                if (queueRunner?.isActive != true) isRunning = false
                 progress = 0f
             }
         }
@@ -1858,7 +2437,13 @@ fun ModelRunScreen(
     if (showInterruptDialog) {
         ModelRunConfirmDialog(
             title = stringResource(R.string.interrupt_generation),
-            text = stringResource(R.string.interrupt_generation_hint),
+            text = queueJobs.count { it.status == QueueJobStatus.PENDING }.let { waiting ->
+                if (queueEnabled && waiting > 0) {
+                    stringResource(R.string.queue_interrupt_hint, waiting)
+                } else {
+                    stringResource(R.string.interrupt_generation_hint)
+                }
+            },
             onConfirm = {
                 showInterruptDialog = false
                 interruptGeneration()
@@ -2380,7 +2965,12 @@ fun ModelRunScreen(
                         )
 
                         Button(
-                            onClick = {
+                            onClick = onClick@{
+                                if (queueEnabled) {
+                                    focusManager.clearFocus()
+                                    enqueueFromPromptPage()
+                                    return@onClick
+                                }
                                 focusManager.clearFocus()
                                 pendingUltrafix = false
                                 Log.d(
@@ -2563,14 +3153,25 @@ fun ModelRunScreen(
                                     )
                                 }
                             },
-                            enabled = serviceState !is GenerationState.Progress &&
-                                !isRunning && !isUpscaling && !isUltrafixPreparing &&
-                                (selectedImageUri == null || base64EncodeDone),
+                            enabled = if (queueEnabled) {
+                                // Stays available while the queue runs; only a
+                                // non-queued run (upscale, UltraFix) blocks it.
+                                !(isRunning && !queueActive) && !isUpscaling && !isUltrafixPreparing &&
+                                    (selectedImageUri == null || base64EncodeDone)
+                            } else {
+                                serviceState !is GenerationState.Progress &&
+                                    !isRunning && !isUpscaling && !isUltrafixPreparing &&
+                                    (selectedImageUri == null || base64EncodeDone)
+                            },
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.medium,
                         ) {
                             AnimatedContent(
-                                targetState = serviceState is GenerationState.Progress || isUpscaling,
+                                targetState = if (queueEnabled) {
+                                    isUpscaling
+                                } else {
+                                    serviceState is GenerationState.Progress || isUpscaling
+                                },
                                 transitionSpec = {
                                     (
                                         fadeIn(animationSpec = tween(Motion.DurationShort)) + scaleIn(
@@ -2592,6 +3193,8 @@ fun ModelRunScreen(
                                         modifier = Modifier.size(24.dp),
                                         color = MaterialTheme.colorScheme.onPrimary,
                                     )
+                                } else if (queueEnabled && queueActive) {
+                                    Text(stringResource(R.string.queue_add))
                                 } else {
                                     Text(stringResource(R.string.generate_image))
                                 }
@@ -2686,6 +3289,28 @@ fun ModelRunScreen(
                         }
                     }
                 }
+            }
+
+            AnimatedVisibility(
+                visible = queueEnabled && queueJobs.isNotEmpty(),
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut(),
+            ) {
+                GenerationQueuePanel(
+                    jobs = queueJobs,
+                    etaMs = queueEtaMs(),
+                    onCancel = { job ->
+                        val group = job.canvasGroup
+                        when {
+                            // Failed rows stay until dismissed.
+                            job.isFinished -> queueJobs.remove(job)
+                            group != null -> cancelCanvasGroup(group)
+                            else -> cancelQueueJob(job)
+                        }
+                    },
+                    onMove = { job, delta -> moveQueueJob(job, delta) },
+                    onClearFinished = { queueJobs.removeAll { it.isFinished } },
+                )
             }
 
             AnimatedVisibility(
@@ -3288,14 +3913,29 @@ fun ModelRunScreen(
                 width = effectiveWidth,
                 height = effectiveHeight,
                 canImg2img = useImg2img,
-                canInpaint = useImg2img && model?.isDit != true,
-                isBusy = { isRunning || isUpscaling || isUltrafixPreparing },
+                // DiT backends take a mask too (same as the prompt page's inpaint).
+                canInpaint = useImg2img,
+                isBusy = {
+                    if (queueEnabled) {
+                        (isRunning && !queueActive) || isUpscaling || isUltrafixPreparing
+                    } else {
+                        isRunning || isUpscaling || isUltrafixPreparing
+                    }
+                },
                 aiState = { canvasAiState },
                 generate = { image, mask -> startCanvasGeneration(image, mask) },
+                generateRegions = { base, passes, background -> enqueueRegionChain(base, passes, background) },
+                lastJobMs = { lastQueueJobMs },
                 cancel = {
-                    val partial = (canvasAiState as? CanvasAiState.Running)?.done.orEmpty()
-                    interruptGeneration()
-                    if (partial.isNotEmpty()) canvasAiState = CanvasAiState.Done(partial)
+                    val group = activeCanvasGroup
+                    if (queueEnabled && group != null) {
+                        // Only this canvas batch; prompt-page jobs keep going.
+                        cancelCanvasGroup(group)
+                    } else {
+                        val partial = (canvasAiState as? CanvasAiState.Running)?.done.orEmpty()
+                        interruptGeneration()
+                        if (partial.isNotEmpty()) canvasAiState = CanvasAiState.Done(partial)
+                    }
                 },
                 resetAi = { canvasAiState = CanvasAiState.Idle },
                 currentParams = {

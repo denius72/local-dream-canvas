@@ -248,6 +248,17 @@ fun LocalDreamModifiersSection() {
                 inpaintBlendFix = it
                 ModifierOptions.setInpaintBlendFix(context, it)
             }
+            Divider()
+
+            var generationQueue by remember { mutableStateOf(ModifierOptions.generationQueue(context)) }
+            OptionSwitch(
+                title = stringResource(R.string.modifier_queue),
+                description = stringResource(R.string.modifier_queue_hint),
+                checked = generationQueue,
+            ) {
+                generationQueue = it
+                ModifierOptions.setGenerationQueue(context, it)
+            }
         }
     }
 }

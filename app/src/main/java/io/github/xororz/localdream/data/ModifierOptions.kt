@@ -23,4 +23,17 @@ object ModifierOptions {
     fun setInpaintBlendFix(context: Context, value: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean(KEY_INPAINT_BLEND_FIX, value) }
     }
+
+    // Generation queue on the model screen: Generate stays available while an
+    // image is being made and adds to a queue. Off gives upstream's behaviour
+    // (button locked while running, batch loop re-reading the screen).
+    private const val KEY_GENERATION_QUEUE = "generation_queue"
+    private const val DEFAULT_GENERATION_QUEUE = true
+
+    fun generationQueue(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        .getBoolean(KEY_GENERATION_QUEUE, DEFAULT_GENERATION_QUEUE)
+
+    fun setGenerationQueue(context: Context, value: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean(KEY_GENERATION_QUEUE, value) }
+    }
 }

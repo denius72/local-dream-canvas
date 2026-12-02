@@ -22,6 +22,23 @@
     <string name="modifier_inpaint_fix">Fix inpaint artifacts (LCM / DMD2)</string>
     <string name="modifier_inpaint_fix_hint">Fixes texture patterns and artifacts when inpainting with the LCM scheduler (e.g. SDXL DMD2 models). Other schedulers are not affected. Turn off for the original Local Dream behavior.</string>
 
+    <!-- Generation queue (fork) -->
+    <string name="modifier_queue">Generation queue</string>
+    <string name="modifier_queue_hint">Generate stays available while an image is being made: each tap queues a snapshot of the current settings, so you can change the prompt and queue again right away. The queue lasts while the model screen is open. Turn off for the original Local Dream behavior.</string>
+    <string name="queue_title">Queue · %1$d waiting</string>
+    <string name="queue_eta">About %1$s left</string>
+    <string name="queue_clear_finished">Clear finished</string>
+    <string name="queue_status_pending">Waiting</string>
+    <string name="queue_status_running">Generating</string>
+    <string name="queue_status_done">Done</string>
+    <string name="queue_status_failed">Failed</string>
+    <string name="queue_status_cancelled">Cancelled</string>
+    <string name="queue_move_up">Move up</string>
+    <string name="queue_move_down">Move down</string>
+    <string name="queue_cancel">Cancel</string>
+    <string name="queue_add">Add to queue</string>
+    <string name="queue_interrupt_hint">Stops the current image and discards the %1$d waiting in the queue.</string>
+
     <!-- Shared parameters (JSON copy/paste): fork additions -->
     <string name="params_share_base64_hint">Off: readable JSON you can edit, or paste into a chat assistant to change the prompt (it carries a short description of the format). On: one compact line.</string>
     <string name="params_import_unchanged">unchanged</string>
@@ -262,4 +279,24 @@
     <string name="canvas_history_title">Load prompt from history</string>
     <string name="canvas_history_empty">The history is empty.</string>
     <string name="canvas_no_prompt">(no prompt)</string>
+
+    <!-- Canvas regions (batch inpaint) -->
+    <string name="canvas_regions">Regions</string>
+    <string name="canvas_regions_mode">Regions (batch inpaint)</string>
+    <string name="canvas_regions_mode_hint">Paint areas in colours, give each its own prompt; the magic button then inpaints them one by one.</string>
+    <string name="canvas_regions_hint">Pick a colour and paint with the inpaint brush; painting over another region takes those pixels. Generate runs the background pass, then one inpaint per region in this order, each on the previous result. Each region runs on the main prompt plus its own. Regions without a prompt or without paint are skipped.</string>
+    <string name="canvas_region_background">Background pass first</string>
+    <string name="canvas_region_background_hint">Generates the whole image with the main prompt before the regions (from your drawing, or from scratch on a blank canvas).</string>
+    <string name="canvas_region_n">Region %1$d</string>
+    <string name="canvas_region_add">Add region</string>
+    <string name="canvas_region_paint">Paint this region</string>
+    <string name="canvas_region_delete">Delete region</string>
+    <string name="canvas_region_prompt">Prompt for this region</string>
+    <string name="canvas_region_seed">Seed (blank = random)</string>
+    <string name="canvas_region_denoise">Denoise</string>
+    <string name="canvas_region_regen_same">Again, same seed</string>
+    <string name="canvas_region_regen_new">Again, new seed</string>
+    <string name="canvas_regions_none">No region has both paint and a prompt</string>
+    <string name="canvas_regions_slow_note">This run makes %1$d images in a row, about %2$d min on this model. You can keep working meanwhile.</string>
+
 </resources>

@@ -247,8 +247,21 @@ fun CanvasView(
                 }
             }
 
-            // Inpaint mask = what the AI will regenerate: tint it red.
-            (maskDraft ?: inpaintMask?.mask)?.let { c.drawBitmap(it, 0f, 0f, paints.maskTint) }
+            // Regions: each tinted in its colour (the stroke in progress replaces its mask).
+            val draftRegion = editor.maskDraftRegion
+            if (doc.regionsEnabled) {
+                for (r in doc.regions) {
+                    r.maskVersion
+                    val bmp = if (draftRegion === r && maskDraft != null) maskDraft else r.mask
+                    c.drawBitmap(bmp, 0f, 0f, paints.regionTint(r.color))
+                }
+            }
+
+            // Inpaint mask = what the AI will regenerate: tint it red. Hidden
+            // while regions are on (the regions run does not use it).
+            if (!doc.regionsEnabled) {
+                ((if (draftRegion == null) maskDraft else null) ?: inpaintMask?.mask)?.let { c.drawBitmap(it, 0f, 0f, paints.maskTint) }
+            }
 
             // Selection: dim the outside, outline the inside.
             if (selection != null) {
@@ -387,6 +400,11 @@ private class CanvasPaints {
     val dstOut = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
     val selectionTint = Paint().apply { color = 0x553D6BFF }
     val maskTint = Paint().apply { color = 0x66FF3B30 }
+    private val regionTints = HashMap<Int, Paint>()
+
+    fun regionTint(color: Int): Paint = regionTints.getOrPut(color) {
+        Paint().apply { this.color = (color and 0x00FFFFFF) or 0x73000000 }
+    }
     val antsWhite = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         color = android.graphics.Color.WHITE
@@ -686,11 +704,21 @@ private class MoveAction(private val editor: CanvasEditorState) : ToolAction() {
     override fun cancel() = Unit
 }
 
-/** Paints (or erases) the inpaint mask ([CanvasDocument.inpaintMask]). */
+/**
+ * Paints (or erases) the inpaint mask ([CanvasDocument.inpaintMask]), or the
+ * active region's mask when regions are on.
+ */
 private class MaskBrushAction(private val editor: CanvasEditorState, down: PointerInputChange) : ToolAction() {
     private val doc = editor.doc
+    // With regions on the brush always paints a region (the active one, else
+    // the first, else a new one); the plain inpaint mask is not used then.
+    private val region: CanvasRegion? = if (doc.regionsEnabled) {
+        (editor.activeRegion ?: doc.regions.firstOrNull() ?: doc.addRegion())?.also { editor.activeRegionId = it.id }
+    } else {
+        null
+    }
     private val mask: android.graphics.Bitmap =
-        doc.inpaintMask?.mask?.copy(android.graphics.Bitmap.Config.ALPHA_8, true)
+        (region?.mask ?: doc.inpaintMask?.mask)?.copy(android.graphics.Bitmap.Config.ALPHA_8, true)
             ?: Selection.empty(doc.width, doc.height)
     private val canvas = android.graphics.Canvas(mask)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -705,6 +733,7 @@ private class MaskBrushAction(private val editor: CanvasEditorState, down: Point
 
     init {
         canvas.drawPoint(last.x, last.y, paint)
+        editor.maskDraftRegion = region
         editor.maskDraft = mask
         editor.draftRevision++
     }
@@ -721,12 +750,21 @@ private class MaskBrushAction(private val editor: CanvasEditorState, down: Point
 
     override fun end(change: PointerInputChange) {
         editor.maskDraft = null
-        doc.inpaintMask = Selection.fromMask(mask, null)
-        doc.redraw()
+        editor.maskDraftRegion = null
+        if (region != null) {
+            region.replaceMask(mask)
+            // The last paint wins: what this region now covers leaves the others.
+            if (!editor.maskErase) doc.regions.forEach { if (it !== region) it.subtract(mask) }
+            doc.touch()
+        } else {
+            doc.inpaintMask = Selection.fromMask(mask, null)
+            doc.redraw()
+        }
     }
 
     override fun cancel() {
         editor.maskDraft = null
+        editor.maskDraftRegion = null
         doc.redraw()
     }
 }

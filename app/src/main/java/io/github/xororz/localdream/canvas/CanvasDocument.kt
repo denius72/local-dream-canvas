@@ -84,6 +84,71 @@ class CanvasDocument(val width: Int, val height: Int) {
     /** Area the AI regenerates (inpaint). Separate from [selection], which is for editing. */
     var inpaintMask by mutableStateOf<Selection?>(null)
 
+    // ----- Regions (batch inpaint) -------------------------------------------
+
+    /** Painted regions, in generation order. */
+    val regions = mutableStateListOf<CanvasRegion>()
+
+    /** When on, the magic button runs the regions (one inpaint per region). */
+    var regionsEnabled by mutableStateOf(false)
+
+    /** Regions run: first a pass over the whole image with the main prompt. */
+    var regionBackgroundPass by mutableStateOf(true)
+
+    private var nextRegionId = 1L
+
+    /** Adds a region with the first unused colour; null when all are in use. */
+    fun addRegion(): CanvasRegion? {
+        val used = regions.map { it.color }.toSet()
+        val color = RegionPalette.colors.firstOrNull { it !in used } ?: return null
+        val region = CanvasRegion(nextRegionId++, color, Selection.empty(width, height))
+        regions.add(region)
+        touch()
+        return region
+    }
+
+    /** Re-adds a saved region (project load, resize). */
+    fun restoreRegion(color: Int, mask: Bitmap, prompt: String, seed: String, denoise: Float): CanvasRegion {
+        val region = CanvasRegion(nextRegionId++, color, mask, prompt, seed, denoise)
+        regions.add(region)
+        return region
+    }
+
+    /**
+     * Turns regions on or off. Turning them on with an inpaint mask already
+     * painted makes that mask the first region (when it is still empty), so
+     * the painting is not left behind as a hidden, unused mask.
+     */
+    fun setRegionsEnabled(on: Boolean): CanvasRegion? {
+        regionsEnabled = on
+        var first: CanvasRegion? = null
+        if (on) {
+            first = regions.firstOrNull() ?: addRegion()
+            val painted = inpaintMask
+            if (first != null && painted != null && !first.isPainted()) {
+                first.replaceMask(painted.mask.copy(Bitmap.Config.ALPHA_8, true))
+                regions.forEach { if (it !== first) it.subtract(first.mask) }
+                inpaintMask = null
+            }
+        }
+        touch()
+        return first
+    }
+
+    fun removeRegion(region: CanvasRegion) {
+        regions.remove(region)
+        touch()
+    }
+
+    fun moveRegion(region: CanvasRegion, delta: Int) {
+        val from = regions.indexOf(region)
+        val to = from + delta
+        if (from < 0 || to !in regions.indices) return
+        regions.removeAt(from)
+        regions.add(to, region)
+        touch()
+    }
+
     private val undoStack = ArrayDeque<UndoOp>()
     private val redoStack = ArrayDeque<UndoOp>()
     var canUndo by mutableStateOf(false)
@@ -471,6 +536,14 @@ class CanvasDocument(val width: Int, val height: Int) {
             CanvasLayer(layer.id, layer.name, bmp, layer.visible, layer.opacity)
         }
         out.replaceAll(newLayers, activeIndex, paperColor)
+        // Regions follow the layers (same scale and offset).
+        regions.forEach { r ->
+            val mask = Selection.empty(w, h)
+            Canvas(mask).drawBitmap(r.mask, null, dst, paint)
+            out.restoreRegion(r.color, mask, r.prompt, r.seed, r.denoise)
+        }
+        out.regionsEnabled = regionsEnabled
+        out.regionBackgroundPass = regionBackgroundPass
         return out
     }
 }
