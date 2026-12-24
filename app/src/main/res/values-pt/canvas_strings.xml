@@ -337,4 +337,5 @@
     <string name="params_regions_line">Prompt regional (%1$s): %2$s</string>
     <string name="regional_weight">Peso %1$s</string>
     <string name="regional_weight_hint">Peso por região (0 a 2): abaixo de 1 a região se mistura com o prompt principal, acima de 1 ela toma as bordas que divide com as outras.</string>
+    <string name="remote_local_network_denied">Sem permissão de rede local, não dá para acessar outros aparelhos. Permita \"Dispositivos por perto\" para este app nas configurações do Android.</string>
 </resources>

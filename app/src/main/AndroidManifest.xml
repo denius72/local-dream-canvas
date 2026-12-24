@@ -18,6 +18,9 @@
     <uses-permission android:name="android.permission.EXECUTE_PRIVATE_BINARY" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Fork: apps targeting SDK 37 need this at run time on Android 17 to
+         reach the local network; RemoteScreen asks for it. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
     <!-- Snapdragon 8 Elite Gen 6 (SM8975, HTP v85) runs NPU jobs through a
          scheduler that turns the backend away ("remote work start failed

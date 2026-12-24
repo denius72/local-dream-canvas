@@ -338,4 +338,5 @@
     <string name="params_regions_line">Regional prompt (%1$s): %2$s</string>
     <string name="regional_weight">Weight %1$s</string>
     <string name="regional_weight_hint">Weight per region (0-2): below 1 the region mixes with the main prompt, above 1 it takes over the borders it shares with others.</string>
+    <string name="remote_local_network_denied">Local network access was not allowed, so other devices can\'t be reached. Allow \"Nearby devices\" for this app in Android settings.</string>
 </resources>

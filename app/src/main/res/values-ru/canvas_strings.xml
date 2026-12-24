@@ -341,4 +341,5 @@
     <string name="params_regions_line">Региональный промпт (%1$s): %2$s</string>
     <string name="regional_weight">Вес %1$s</string>
     <string name="regional_weight_hint">Вес области (0–2): ниже 1 область смешивается с основным промптом, выше 1 она забирает границы, общие с другими.</string>
+    <string name="remote_local_network_denied">Без доступа к локальной сети другие устройства недоступны. Разрешите «Устройства поблизости» для этого приложения в настройках Android.</string>
 </resources>

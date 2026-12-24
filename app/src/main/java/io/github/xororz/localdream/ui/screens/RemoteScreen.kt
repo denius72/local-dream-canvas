@@ -1,6 +1,11 @@
 package io.github.xororz.localdream.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -61,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.navigation.NavController
@@ -99,6 +105,30 @@ fun RemoteScreen(navController: NavController, modifier: Modifier = Modifier) {
     // control server and backend stay at full performance) while every pixel
     // is off.
     var screenShield by remember { mutableStateOf(false) }
+
+    // Fork: Android 17 blocks the local network for apps targeting SDK 37 until
+    // the user allows it. Runs [action] once allowed (older versions: at once).
+    val msgLocalNetworkDenied = stringResource(R.string.remote_local_network_denied)
+    var afterPermission by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val localNetworkLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        val action = afterPermission
+        afterPermission = null
+        if (granted) action?.invoke() else Toast.makeText(context, msgLocalNetworkDenied, Toast.LENGTH_LONG).show()
+    }
+
+    fun withLocalNetwork(action: () -> Unit) {
+        if (Build.VERSION.SDK_INT < 37 ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_LOCAL_NETWORK) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            action()
+        } else {
+            afterPermission = action
+            localNetworkLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+        }
+    }
 
     // Host mode is meant to keep serving while the user leaves the device on
     // this screen; prevent the system from dozing the CPU via screen off.
@@ -220,7 +250,7 @@ fun RemoteScreen(navController: NavController, modifier: Modifier = Modifier) {
                             }
                         } else {
                             Button(
-                                onClick = { RemoteHostService.start(context) },
+                                onClick = { withLocalNetwork { RemoteHostService.start(context) } },
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(stringResource(R.string.remote_host_start))
@@ -274,7 +304,7 @@ fun RemoteScreen(navController: NavController, modifier: Modifier = Modifier) {
                             ) {
                                 OutlinedButton(
                                     onClick = {
-                                        scope.launch { remoteRepository.refresh() }
+                                        withLocalNetwork { scope.launch { remoteRepository.refresh() } }
                                     },
                                     enabled = !remoteRepository.refreshing,
                                     modifier = Modifier.weight(1f),
@@ -308,23 +338,25 @@ fun RemoteScreen(navController: NavController, modifier: Modifier = Modifier) {
                             }
                             Button(
                                 onClick = {
-                                    connectError = null
-                                    connecting = true
-                                    scope.launch {
-                                        val result = remoteRepository.connect(hostInput.trim())
-                                        connecting = false
-                                        when (result) {
-                                            is RemoteConnectResult.Success -> {
-                                                Toast.makeText(
-                                                    context,
-                                                    msgConnectedTo.format(result.deviceName),
-                                                    Toast.LENGTH_SHORT,
-                                                ).show()
-                                                navController.popBackStackIfResumed()
-                                            }
+                                    withLocalNetwork {
+                                        connectError = null
+                                        connecting = true
+                                        scope.launch {
+                                            val result = remoteRepository.connect(hostInput.trim())
+                                            connecting = false
+                                            when (result) {
+                                                is RemoteConnectResult.Success -> {
+                                                    Toast.makeText(
+                                                        context,
+                                                        msgConnectedTo.format(result.deviceName),
+                                                        Toast.LENGTH_SHORT,
+                                                    ).show()
+                                                    navController.popBackStackIfResumed()
+                                                }
 
-                                            is RemoteConnectResult.Unreachable ->
-                                                connectError = msgUnreachable
+                                                is RemoteConnectResult.Unreachable ->
+                                                    connectError = msgUnreachable
+                                            }
                                         }
                                     }
                                 },
