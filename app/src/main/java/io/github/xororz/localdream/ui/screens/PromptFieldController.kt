@@ -264,6 +264,7 @@ internal fun ControlledPromptTagTextField(
     autocompleteAvailable: Boolean,
     label: @Composable (() -> Unit),
     modifier: Modifier = Modifier,
+    belowExpand: (@Composable () -> Unit)? = null,
 ) {
     val popupVisible =
         autocompleteAvailable && controller.isFocused && !controller.popupDismissed
@@ -272,6 +273,7 @@ internal fun ControlledPromptTagTextField(
         onValueChange = { controller.update(it) },
         modifier = modifier,
         label = label,
+        belowExpand = belowExpand,
         suggestions = controller.suggestions,
         onSuggestionClick = controller::applySuggestion,
         showSuggestions = popupVisible,

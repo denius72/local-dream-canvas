@@ -2758,17 +2758,10 @@ fun ModelRunScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(
-                                modifier = Modifier.weight(1f, fill = false),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    stringResource(R.string.prompt_settings),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    modifier = Modifier.weight(1f, fill = false),
-                                )
-                                if (wildcardsEnabled) WildcardHelpButton()
-                            }
+                            Text(
+                                stringResource(R.string.prompt_settings),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -3016,6 +3009,11 @@ fun ModelRunScreen(
                                     max = promptField.tokenMax,
                                     showCount = promptField.text.isNotEmpty(),
                                 )
+                            },
+                            belowExpand = if (wildcardsEnabled) {
+                                { WildcardHelpButton() }
+                            } else {
+                                null
                             },
                         )
 

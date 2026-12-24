@@ -120,6 +120,9 @@ fun PromptTagTextField(
     maxCollapsedLines: Int = 2,
     minCollapsedLines: Int = 2,
     minExpandedLines: Int = 3,
+    // Fork: small button under the expand arrow (up to 32 dp, so a collapsed
+    // two-line field does not grow).
+    belowExpand: (@Composable () -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     var anchorWidthPx by remember { mutableIntStateOf(0) }
@@ -203,15 +206,21 @@ fun PromptTagTextField(
                     interactionSource = interactionSource,
                     label = label,
                     trailingIcon = {
-                        IconButton(onClick = { expanded = !expanded }) {
-                            Icon(
-                                imageVector = if (expanded) {
-                                    Icons.Default.KeyboardArrowUp
-                                } else {
-                                    Icons.Default.KeyboardArrowDown
-                                },
-                                contentDescription = null,
-                            )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            IconButton(
+                                onClick = { expanded = !expanded },
+                                modifier = if (belowExpand != null) Modifier.size(40.dp) else Modifier,
+                            ) {
+                                Icon(
+                                    imageVector = if (expanded) {
+                                        Icons.Default.KeyboardArrowUp
+                                    } else {
+                                        Icons.Default.KeyboardArrowDown
+                                    },
+                                    contentDescription = null,
+                                )
+                            }
+                            belowExpand?.invoke()
                         }
                     },
                     colors = outlinedColors,
