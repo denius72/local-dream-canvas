@@ -35,13 +35,13 @@ android {
         applicationId = "io.github.denius.localdreamcanvas"
         minSdk = 28
 //        minSdk = 31
-        targetSdk = 36
+        targetSdk = 37
         // Fork versioning: versionCode = upstream code * 100 + canvas release,
         // so it always grows (also when upstream bumps its own code). The
         // in-app update check compares it with the number in the APK name.
-        val upstreamVersionCode = 74
-        val upstreamVersionName = "3.0.0-alpha.7"
-        val canvasRelease = 16
+        val upstreamVersionCode = 75
+        val upstreamVersionName = "3.0.0-alpha.9"
+        val canvasRelease = 17
         versionCode = upstreamVersionCode * 100 + canvasRelease
         versionName = "$upstreamVersionName-canvas.$canvasRelease"
 
