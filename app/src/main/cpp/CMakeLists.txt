@@ -148,6 +148,31 @@ else()
     add_definitions(-DQNN_API=__attribute__\(\(visibility\(\"default\"\)\)\))
 endif()
 
+# Fork: fingerprint of our C++ sources, embedded in the library. Gradle computes
+# the same value (checkNativeLibs in app/build.gradle.kts) and refuses to
+# package a library that was not built from the current sources. Keep both in
+# step. Line endings are normalised so a Windows checkout gives the same value.
+file(GLOB_RECURSE FORK_NATIVE_FILES RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/*" "${CMAKE_CURRENT_SOURCE_DIR}/include/*")
+list(APPEND FORK_NATIVE_FILES CMakeLists.txt SampleApp.patch)
+list(SORT FORK_NATIVE_FILES)
+set(FORK_NATIVE_LIST "")
+foreach(f IN LISTS FORK_NATIVE_FILES)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${f}")
+    file(READ "${CMAKE_CURRENT_SOURCE_DIR}/${f}" f_hex HEX)
+    string(REGEX REPLACE "([0-9a-f][0-9a-f])" "\\1 " f_hex "${f_hex}")
+    string(REPLACE "0d 0a " "0a " f_hex "${f_hex}")
+    string(SHA256 f_hash "${f_hex}")
+    string(APPEND FORK_NATIVE_LIST "${f} ${f_hash}\n")
+endforeach()
+string(SHA256 FORK_NATIVE_HASH "${FORK_NATIVE_LIST}")
+message(STATUS "Fork native source hash: ${FORK_NATIVE_HASH}")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/fork_native_hash.cpp" CONTENT
+"extern \"C\" __attribute__((used, retain)) const char kForkNativeHash[] =
+    \"fork-native-src:@FORK_NATIVE_HASH@\";
+" @ONLY)
+list(APPEND SOURCES "${CMAKE_CURRENT_BINARY_DIR}/fork_native_hash.cpp")
+
 # executable
 add_executable(${PROJECT_NAME} ${SOURCES})
 if(NOT QNN_DEBUG_ENABLE)

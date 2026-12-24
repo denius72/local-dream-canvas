@@ -1,0 +1,6 @@
+# DiT engine and Hexagon skels, from upstream's LocalDream_armv8a_3.0.0-alpha.7.apk
+# (lib/arm64-v8a and assets/ditlibs). Checked by checkNativeLibs.
+8959cd463e1449f6323df8a08081b9e3e0e9ea068fbe462126bd3de4a53118bc  jniLibs/arm64-v8a/libdit_engine.so
+6e427ca4106cfb04bc8d2f785172710da7dff43cfaf592d9781b8998eb0b0ac0  assets/ditlibs/libggml-htp-v79.so
+e0f8d8ed1516dab1bf15102730e5d8c8b5638962efbe068260c14392106f7f50  assets/ditlibs/libggml-htp-v81.so
+34588069336724e0e9fd03eb99d68c1bb528a9f82595f5d8dccefe813c79a775  assets/ditlibs/libggml-htp-v85.so

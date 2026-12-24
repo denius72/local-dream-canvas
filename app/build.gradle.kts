@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -115,6 +117,71 @@ kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
+}
+
+/**
+ * Fork: the native libraries are gitignored, so an APK built from another
+ * checkout can silently package upstream's copy, without our C++ changes (it
+ * happened in canvas.15). Fails the packaging unless the core library carries
+ * the fingerprint of the current C++ sources (see CMakeLists.txt) and the DiT
+ * files, taken from the upstream release, match dit/prebuilt.sha256.
+ */
+abstract class CheckNativeLibs : DefaultTask() {
+    @get:Internal
+    abstract val mainDir: DirectoryProperty
+
+    private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
+    private fun sha256(bytes: ByteArray) = hex(MessageDigest.getInstance("SHA-256").digest(bytes))
+
+    // Same as CMakeLists.txt: SHA-256 of the "xx xx " hex dump with LF endings.
+    private fun sourceHash(file: File): String {
+        val text = file.readBytes().toString(Charsets.ISO_8859_1).replace("\r\n", "\n")
+        val digits = "0123456789abcdef"
+        val dump = StringBuilder(text.length * 3)
+        text.forEach { dump.append(digits[it.code shr 4]).append(digits[it.code and 15]).append(' ') }
+        return sha256(dump.toString().toByteArray())
+    }
+
+    @TaskAction
+    fun check() {
+        val main = mainDir.get().asFile
+        val cpp = File(main, "cpp")
+        val sources = listOf("src", "include").flatMap { dir -> File(cpp, dir).walkTopDown().filter { it.isFile } }
+            .map { it.relativeTo(cpp).invariantSeparatorsPath } + listOf("CMakeLists.txt", "SampleApp.patch")
+        val expected = sha256(sources.sorted().joinToString("") { "$it ${sourceHash(File(cpp, it))}\n" }.toByteArray())
+
+        val core = File(main, "jniLibs/arm64-v8a/libstable_diffusion_core.so")
+        if (!core.isFile) throw GradleException("Missing $core: build it from app/src/main/cpp.")
+        val found = Regex("fork-native-src:([0-9a-f]{64})")
+            .find(core.readBytes().toString(Charsets.ISO_8859_1))?.groupValues?.get(1)
+        if (found != expected) {
+            throw GradleException(
+                "$core was not built from the current C++ sources " +
+                    (if (found == null) "(no fingerprint: upstream's or an old copy)" else "(built from $found)") +
+                    ", expected $expected. Rebuild it from app/src/main/cpp and copy it to jniLibs.",
+            )
+        }
+
+        File(cpp, "dit/prebuilt.sha256").readLines().filter { it.isNotBlank() && !it.startsWith("#") }.forEach { line ->
+            val (sum, path) = line.trim().split(Regex("\\s+"), limit = 2)
+            val file = File(main, path)
+            if (!file.isFile || sha256(file.readBytes()) != sum) {
+                throw GradleException(
+                    "$file is missing or is not the version this source needs. Take it from the upstream APK " +
+                        "named in dit/prebuilt.sha256, or build it (dit/build.sh) and update that file.",
+                )
+            }
+        }
+    }
+}
+
+val checkNativeLibs = tasks.register<CheckNativeLibs>("checkNativeLibs") {
+    group = "verification"
+    description = "Checks that the prebuilt native libraries match the sources."
+    mainDir.set(layout.projectDirectory.dir("src/main"))
+}
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach {
+    dependsOn(checkNativeLibs)
 }
 
 androidComponents {
