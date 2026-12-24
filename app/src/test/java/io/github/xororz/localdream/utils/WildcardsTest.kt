@@ -54,4 +54,41 @@ class WildcardsTest {
     fun keepsPromptWeightSyntaxIntact() {
         assertEquals("(red dress:1.3), [blurry]", Wildcards.resolve("(red dress:1.3), [blurry]"))
     }
+
+    @Test
+    fun countPicksDifferentOptions() {
+        assertEquals(setOf("a, b", "a, c", "b, a", "b, c", "c, a", "c, b"), many("{2\$\$a|b|c}"))
+        assertEquals(setOf("a and b", "b and a"), many("{2\$\$ and \$\$a|b}"))
+        // More than there are: all of them, once each.
+        assertEquals(setOf("a, b", "b, a"), many("{5\$\$a|b}"))
+    }
+
+    @Test
+    fun countRanges() {
+        fun sizes(text: String) = many(text).map { it.split(", ").size }.toSet()
+        assertEquals(setOf(1, 2, 3), sizes("{1-3\$\$a|b|c|d}"))
+        assertEquals(setOf(2, 3, 4), sizes("{2-\$\$a|b|c|d}"))
+        assertEquals(setOf(1, 2), sizes("{-2\$\$a|b|c|d}"))
+        assertTrue("" in many("{0-1\$\$a|b}"))
+    }
+
+    @Test
+    fun countWithWeightsAndNesting() {
+        assertEquals(setOf("a, b", "b, a"), many("{2\$\$1::a|1::b|0::c}"))
+        assertEquals(setOf("x+a", "x+b", "a+x", "b+x"), many("{2\$\$+\$\${a|b}|x}"))
+        // A "$$" after the first option belongs to that option.
+        assertEquals(setOf("a, b\$\$c", "b\$\$c, a"), many("{2\$\$a|b\$\$c}"))
+    }
+
+    @Test
+    fun dollarsWithoutACountStayText() {
+        assertEquals("{\$\$}", Wildcards.resolve("{\$\$}"))
+        assertEquals("{cost \$\$5}", Wildcards.resolve("{cost \$\$5}"))
+    }
+
+    @Test
+    fun longestTakesTheLongestOptionsOfACount() {
+        assertEquals("cccc, bbb", Wildcards.longest("{1-2\$\$a|bbb|cccc}"))
+        assertEquals("ccc, bb, a", Wildcards.longest("{2-\$\$a|bb|ccc}"))
+    }
 }

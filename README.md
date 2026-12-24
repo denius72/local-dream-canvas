@@ -104,7 +104,10 @@ Dream Modifiers**, so the original behavior is one switch away.
   and in shared parameters, and strips can be re-applied from there.
 - **Prompt wildcards**: `{red|blond|black} hair` picks one option for every
   image (each queued or batch image draws again). Options can be empty
-  (`{|hat}`), nest, and carry a weight (`{2::a|b}`); `{word}` without `|` and
+  (`{|hat}`), nest, and carry a weight (`{2::a|b}`). `{2$$a|b|c}` picks two
+  different ones, `{1-3$$a|b|c}` one to three, `{2-$$a|b|c}` two or more, joined
+  with a comma or your own text (`{2$$ and $$a|b|c}`); the **?** next to
+  "Prompt settings" lists the syntax. `{word}` without `|` and
   `\{ \}` stay plain text. The history and PNG metadata keep the prompt that
   actually ran. On by default; turn it off to keep braces as plain text.
 - **Shared parameters as readable JSON**: with Base64 off, the shared

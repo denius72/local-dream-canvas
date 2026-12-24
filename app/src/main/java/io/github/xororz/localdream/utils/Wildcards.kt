@@ -11,6 +11,9 @@ import kotlin.random.Random
  * - Options may be empty (`{|hat}` = maybe a hat) and groups may nest
  *   (`{a|{b|c}}`; the chosen option is resolved again).
  * - `{2::a|b}`: a numeric prefix with `::` weights an option (default 1).
+ * - `{2$$a|b|c}` draws two different options, `{1-3$$a|b|c}` one to three,
+ *   `{2-$$a|b|c}` two up to all of them. They are joined with ", ", or with
+ *   the text between a second `$$`: `{2$$ and $$a|b|c}`.
  * - `\{` and `\}` stay literal braces (the backslash is dropped).
  *
  * Resolution happens on the app side when a job is queued / an image starts,
@@ -19,21 +22,28 @@ import kotlin.random.Random
 object Wildcards {
     private val weightPrefix = Regex("""^\s*(\d+(?:\.\d+)?)::""")
 
+    // "2$$", "1-3$$", "2-$$" (no maximum), "-3$$" (from one).
+    private val countPrefix = Regex("""^\s*(\d*)\s*(-?)\s*(\d*)\s*\$\$""")
+
+    private class Group(val options: List<String>, val min: Int, val max: Int, val separator: String)
+
     fun hasWildcards(text: String): Boolean = resolve(text, Random(0)) != text
 
     /**
      * The longest prompt the wildcards can produce: every group takes its
-     * longest option (by length once resolved). Used for the token counter,
+     * longest options (by length once resolved). Used for the token counter,
      * which would otherwise count every option of every group.
      */
-    fun longest(text: String): String = resolveWith(text) { options ->
-        options.map { stripWeight(it) }.maxByOrNull { longest(it).length } ?: ""
+    fun longest(text: String): String = resolveWith(text) { group ->
+        group.options.map { stripWeight(it) }
+            .sortedByDescending { longest(it).length }
+            .take(group.max.coerceIn(0, group.options.size))
     }
 
     fun resolve(text: String, random: Random = Random.Default): String =
-        resolveWith(text) { options -> pick(options, random) }
+        resolveWith(text) { group -> pick(group, random) }
 
-    private fun resolveWith(text: String, choose: (List<String>) -> String): String {
+    private fun resolveWith(text: String, choose: (Group) -> List<String>): String {
         val out = StringBuilder()
         var i = 0
         while (i < text.length) {
@@ -46,13 +56,13 @@ object Wildcards {
 
                 c == '{' -> {
                     val end = matchingBrace(text, i)
-                    val options = if (end > 0) splitTopLevel(text.substring(i + 1, end)) else null
-                    if (end < 0 || options == null || options.size < 2) {
+                    val group = if (end > 0) parseGroup(text.substring(i + 1, end)) else null
+                    if (group == null) {
                         // Not a wildcard: keep the brace and carry on inside it.
                         out.append(c)
                         i++
                     } else {
-                        out.append(resolveWith(choose(options), choose))
+                        choose(group).joinTo(out, group.separator) { resolveWith(it, choose) }
                         i = end + 1
                     }
                 }
@@ -64,6 +74,48 @@ object Wildcards {
             }
         }
         return out.toString()
+    }
+
+    // The group inside a pair of braces; null when it is plain text.
+    private fun parseGroup(body: String): Group? {
+        val m = countPrefix.find(body)
+        if (m != null) {
+            val (from, dash, to) = m.destructured
+            // A bare "$$", or "2 3$$" without the dash, is not a count.
+            if ((from.isNotEmpty() || dash.isNotEmpty()) && (dash.isNotEmpty() || to.isEmpty())) {
+                var rest = body.substring(m.range.last + 1)
+                var separator = ", "
+                // A second "$$" before the first option ends a custom separator.
+                val sep = indexOfTopLevel(rest, "$$")
+                val bar = indexOfTopLevel(rest, "|")
+                if (sep >= 0 && (bar < 0 || sep < bar)) {
+                    separator = rest.substring(0, sep)
+                    rest = rest.substring(sep + 2)
+                }
+                val options = splitTopLevel(rest)
+                val min = from.toIntOrNull() ?: 1
+                val max = if (dash.isEmpty()) min else to.toIntOrNull() ?: options.size
+                return Group(options, min, max, separator)
+            }
+        }
+        val options = splitTopLevel(body)
+        return if (options.size < 2) null else Group(options, 1, 1, "")
+    }
+
+    // First [token] outside nested groups and escapes; -1 when there is none.
+    private fun indexOfTopLevel(text: String, token: String): Int {
+        var depth = 0
+        var i = 0
+        while (i < text.length) {
+            when {
+                text[i] == '\\' -> i++
+                text[i] == '{' -> depth++
+                text[i] == '}' -> depth--
+                depth == 0 && text.startsWith(token, i) -> return i
+            }
+            i++
+        }
+        return -1
     }
 
     // Index of the brace closing the one at [open], honouring nesting and
@@ -107,8 +159,9 @@ object Wildcards {
     private fun stripWeight(option: String): String =
         weightPrefix.find(option)?.let { option.substring(it.range.last + 1) } ?: option
 
-    private fun pick(options: List<String>, random: Random): String {
-        val weighted = options.map { option ->
+    // Draws without repeating: every drawn option leaves the pool.
+    private fun pick(group: Group, random: Random): List<String> {
+        val pool = group.options.mapTo(mutableListOf()) { option ->
             val m = weightPrefix.find(option)
             if (m != null) {
                 (m.groupValues[1].toDoubleOrNull() ?: 1.0) to option.substring(m.range.last + 1)
@@ -116,13 +169,20 @@ object Wildcards {
                 1.0 to option
             }
         }
-        val total = weighted.sumOf { it.first }
-        if (total <= 0.0) return weighted.first().second
+        val max = group.max.coerceIn(0, pool.size)
+        val min = group.min.coerceIn(0, max)
+        val count = if (min == max) max else min + random.nextInt(max - min + 1)
+        return List(count) { pool.removeAt(drawIndex(pool, random)).second }
+    }
+
+    private fun drawIndex(pool: List<Pair<Double, String>>, random: Random): Int {
+        val total = pool.sumOf { it.first }
+        if (total <= 0.0) return 0
         var r = random.nextDouble() * total
-        for ((w, option) in weighted) {
-            r -= w
-            if (r < 0) return option
+        pool.forEachIndexed { i, (weight, _) ->
+            r -= weight
+            if (r < 0) return i
         }
-        return weighted.last().second
+        return pool.lastIndex
     }
 }

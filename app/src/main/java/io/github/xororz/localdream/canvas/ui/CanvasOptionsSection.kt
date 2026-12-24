@@ -42,6 +42,7 @@ import io.github.xororz.localdream.BuildConfig
 import io.github.xororz.localdream.R
 import io.github.xororz.localdream.canvas.CanvasOptions
 import io.github.xororz.localdream.data.ModifierOptions
+import io.github.xororz.localdream.ui.components.WildcardHelpButton
 import io.github.xororz.localdream.utils.PromptMetadataSetting
 import io.github.xororz.localdream.utils.UpdateChecker
 import kotlinx.coroutines.launch
@@ -267,6 +268,7 @@ fun LocalDreamModifiersSection() {
                 title = stringResource(R.string.modifier_wildcards),
                 description = stringResource(R.string.modifier_wildcards_hint),
                 checked = wildcards,
+                titleAction = { WildcardHelpButton() },
             ) {
                 wildcards = it
                 ModifierOptions.setWildcards(context, it)
@@ -296,6 +298,7 @@ private fun OptionSwitch(
     description: String,
     checked: Boolean,
     badge: String? = null,
+    titleAction: (@Composable () -> Unit)? = null,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
@@ -318,6 +321,7 @@ private fun OptionSwitch(
                             .padding(horizontal = 5.dp, vertical = 1.dp),
                     )
                 }
+                titleAction?.invoke()
             }
             Text(
                 description,
