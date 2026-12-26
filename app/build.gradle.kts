@@ -39,9 +39,9 @@ android {
         // Fork versioning: versionCode = upstream code * 100 + canvas release,
         // so it always grows (also when upstream bumps its own code). The
         // in-app update check compares it with the number in the APK name.
-        val upstreamVersionCode = 75
-        val upstreamVersionName = "3.0.0-alpha.9"
-        val canvasRelease = 17
+        val upstreamVersionCode = 76
+        val upstreamVersionName = "3.0.0-alpha.10"
+        val canvasRelease = 18
         versionCode = upstreamVersionCode * 100 + canvasRelease
         versionName = "$upstreamVersionName-canvas.$canvasRelease"
 

@@ -1,8 +1,8 @@
-# DiT engine and Hexagon skels, from upstream's LocalDream_armv8a_3.0.0-alpha.9.apk
+# DiT engine and Hexagon skels, from upstream's LocalDream_armv8a_3.0.0-alpha.10.apk
 # (lib/arm64-v8a and assets/ditlibs). Checked by checkNativeLibs.
-78547bd5820d8852c7c700bd67dbd3cbfddff8a9853866d1975d9a249a43df5e  jniLibs/arm64-v8a/libdit_engine.so
-557da9f15f7c16d44d8a68e8eaff0745d447b6b648b206475385ec89d5ab7ac5  assets/ditlibs/libggml-htp-v73.so
-8717c0683d26b3d4e301763667ce871b2bb4fdde2a0e751e2d55224c4b52a8cc  assets/ditlibs/libggml-htp-v75.so
-883891ac015df8f44468301b41f1aad6b9658146edb6b0b8593ea81e8a906ffa  assets/ditlibs/libggml-htp-v79.so
-51ec1009ebf7f208659ff5150e040812265eda0e235cde9c0b19286d1aded064  assets/ditlibs/libggml-htp-v81.so
-62a779f86b1200bfc29369be04974cd1af71ca2d2a04cf1b9b68efbe0e717f50  assets/ditlibs/libggml-htp-v85.so
+2ad621bf98a173f171cf7887591f6af136a588d3873325db774737c1f35f0385  jniLibs/arm64-v8a/libdit_engine.so
+57b19bb71d31947b6b11c2b71e77d9a4e8ff1a6d8a5bdea8a1e770b57821c209  assets/ditlibs/libggml-htp-v73.so
+690e27f74da4978ea8c2b047f1c981ea3b40307a853816eabf3f888eb8ee5093  assets/ditlibs/libggml-htp-v75.so
+33490ab17b6bb34ee9fc990ba3569bb2504a6711bbedef714b53e06d5cc58f3d  assets/ditlibs/libggml-htp-v79.so
+16d0a3fed6bd34deeb3b98ebee537ebd8187e676f191a66e7eb81de3c54ea97c  assets/ditlibs/libggml-htp-v81.so
+6b113073f05470300565c645ff0f55fc15f21561415da6562d0a7ade8ee2044b  assets/ditlibs/libggml-htp-v85.so
